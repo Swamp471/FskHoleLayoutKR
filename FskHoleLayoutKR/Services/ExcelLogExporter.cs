@@ -1,0 +1,49 @@
+using System.Collections.Generic;
+using ClosedXML.Excel;
+using FskHoleLayoutKR.Models;
+
+namespace FskHoleLayoutKR.Services
+{
+    /// <summary>
+    /// Экспорт журнала обработки в настоящий .xlsx-файл.
+    /// </summary>
+    public static class ExcelLogExporter
+    {
+        public static void Export(IEnumerable<ProcessingLogEntry> entries, string filePath)
+        {
+            using (var workbook = new XLWorkbook())
+            {
+                var sheet = workbook.AddWorksheet("Журнал");
+
+                string[] headers =
+                {
+                    "Id задания",
+                    "Идентификатор задания",
+                    "Тип отверстия",
+                    "id отверстия КР",
+                    "Результат",
+                    "Причина пропуска/ошибки"
+                };
+
+                for (int i = 0; i < headers.Length; i++)
+                    sheet.Cell(1, i + 1).Value = headers[i];
+
+                int row = 2;
+                foreach (ProcessingLogEntry entry in entries)
+                {
+                    sheet.Cell(row, 1).Value = entry.TaskElementId;
+                    sheet.Cell(row, 2).Value = entry.Identifier;
+                    sheet.Cell(row, 3).Value = entry.OpeningType;
+                    sheet.Cell(row, 4).Value = entry.OpeningElementId;
+                    sheet.Cell(row, 5).Value = entry.StatusText;
+                    sheet.Cell(row, 6).Value = entry.ReasonText;
+                    row++;
+                }
+
+                sheet.Range(1, 1, 1, headers.Length).Style.Font.Bold = true;
+                sheet.Columns().AdjustToContents();
+                workbook.SaveAs(filePath);
+            }
+        }
+    }
+}

@@ -1,0 +1,1389 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Structure;
+using FskHoleLayoutKR.Models;
+
+namespace FskHoleLayoutKR.Services
+{
+    /// <summary>
+    /// Обработка заданий ИОС: поиск конструкции, создание отверстия КР,
+    /// перенос параметров и формирование журнала.
+    /// </summary>
+    public static class OpeningProcessor
+    {
+        private const string SourceParameterName = "ФСК_Отверстие_Источник";
+        private const string UniqueIdParameterName = "ФСК_Отверстие_UniqID";
+        private const string CommentParameterName = "Комментарий";
+
+        private const double FeetPerMm = 1.0 / 304.8;
+        private const double HostContainmentTolerance = 0.01; // ~3 мм
+
+        private static readonly string[] SectionMarkers = { "ОВ", "ВК", "ЭОМ", "СС" };
+
+        /// <summary>
+        /// Выполняет обработку всех заданий и возвращает журнал.
+        /// </summary>
+        public static List<ProcessingLogEntry> Process(Document activeDoc, ProcessingSettings settings)
+        {
+            if (activeDoc == null)
+                throw new ArgumentNullException("activeDoc");
+
+            var entries = new List<ProcessingLogEntry>();
+
+            if (settings == null || settings.Tasks == null)
+                return entries;
+
+            if (activeDoc.IsReadOnly)
+            {
+                throw new InvalidOperationException(
+                    "Активная модель открыта только для чтения. Откройте её для редактирования.");
+            }
+
+            HashSet<string> processedKeys = CollectProcessedKeys(activeDoc);
+
+            foreach (TransferTaskSettings task in settings.Tasks)
+            {
+                if (task == null || task.TaskSymbol == null || task.TaskSymbol.Symbol == null)
+                {
+                    entries.Add(new ProcessingLogEntry
+                    {
+                        Status = ProcessingStatus.InvalidParameters,
+                        Reason = "Не выбрано семейство задания ОВиВК."
+                    });
+                    continue;
+                }
+
+                Document taskDocument = null;
+                try
+                {
+                    taskDocument = task.TaskSymbol.Symbol.Document;
+                }
+                catch (Exception)
+                {
+                    taskDocument = null;
+                }
+
+                if (taskDocument == null)
+                {
+                    entries.Add(new ProcessingLogEntry
+                    {
+                        OpeningType = task.TaskSymbol.DisplayName,
+                        Status = ProcessingStatus.InvalidParameters,
+                        Reason = "Не удалось получить документ связанной модели с заданием."
+                    });
+                    continue;
+                }
+
+                RevitLinkInstance linkInstance = FindLinkInstance(
+                    activeDoc, settings.SelectedLinkedModel, taskDocument);
+
+                Transform transform = Transform.Identity;
+                if (!ReferenceEquals(taskDocument, activeDoc) && linkInstance != null)
+                {
+                    try
+                    {
+                        transform = linkInstance.GetTotalTransform();
+                    }
+                    catch (Exception)
+                    {
+                        transform = Transform.Identity;
+                    }
+                }
+
+                string sourceModelName = GetSourceModelName(
+                    taskDocument, settings.SelectedLinkedModel, task);
+                string section = GetSection(
+                    settings.SelectedLinkedModel, taskDocument, sourceModelName);
+
+                ProcessTaskSymbol(
+                    activeDoc,
+                    taskDocument,
+                    task,
+                    transform,
+                    sourceModelName,
+                    section,
+                    settings.SearchRadiusMm,
+                    processedKeys,
+                    entries);
+            }
+
+            return entries;
+        }
+
+        private static void ProcessTaskSymbol(
+            Document activeDoc,
+            Document taskDocument,
+            TransferTaskSettings task,
+            Transform transform,
+            string sourceModelName,
+            string section,
+            double searchRadiusMm,
+            HashSet<string> processedKeys,
+            List<ProcessingLogEntry> entries)
+        {
+            FamilySymbol taskSymbol = task.TaskSymbol.Symbol;
+
+            List<FamilyInstance> instances;
+            try
+            {
+                instances = new FilteredElementCollector(taskDocument)
+                    .OfClass(typeof(FamilyInstance))
+                    .Cast<FamilyInstance>()
+                    .Where(fi => fi.Symbol != null &&
+                                 fi.Symbol.Id.IntegerValue == taskSymbol.Id.IntegerValue)
+                    .ToList();
+            }
+            catch (Exception ex)
+            {
+                entries.Add(new ProcessingLogEntry
+                {
+                    OpeningType = task.TaskSymbol.DisplayName,
+                    Status = ProcessingStatus.InvalidParameters,
+                    Reason = "Не удалось прочитать экземпляры задания: " + ex.Message
+                });
+                return;
+            }
+
+            foreach (FamilyInstance taskInstance in instances)
+            {
+                var entry = new ProcessingLogEntry
+                {
+                    TaskElementId = taskInstance.Id.IntegerValue.ToString(CultureInfo.InvariantCulture),
+                    Identifier = taskInstance.UniqueId ?? string.Empty,
+                    OpeningType = GetTaskTypeName(taskInstance),
+                    OpeningElementId = string.Empty,
+                    Status = ProcessingStatus.Success,
+                    Reason = string.Empty
+                };
+
+                try
+                {
+                    ProcessInstance(
+                        activeDoc,
+                        taskInstance,
+                        task,
+                        transform,
+                        sourceModelName,
+                        section,
+                        searchRadiusMm * FeetPerMm,
+                        processedKeys,
+                        entry);
+                }
+                catch (Exception ex)
+                {
+                    entry.Status = ProcessingStatus.PlacementFailed;
+                    entry.Reason = "Ошибка обработки задания: " + ex.Message;
+                }
+
+                entries.Add(entry);
+            }
+        }
+
+        private static void ProcessInstance(
+            Document activeDoc,
+            FamilyInstance taskInstance,
+            TransferTaskSettings task,
+            Transform transform,
+            string sourceModelName,
+            string section,
+            double searchRadiusFeet,
+            HashSet<string> processedKeys,
+            ProcessingLogEntry entry)
+        {
+            string uniqueId = taskInstance.UniqueId ?? string.Empty;
+            string key = MakeKey(sourceModelName, uniqueId);
+
+            // Повторный запуск: отверстие с этим заданием уже создано.
+            if (!string.IsNullOrEmpty(uniqueId) && processedKeys.Contains(key))
+            {
+                entry.Status = ProcessingStatus.AlreadyProcessed;
+                return;
+            }
+
+            string hostError;
+            OpeningHostType hostType = ResolveHostType(taskInstance, out hostError);
+            if (hostType == OpeningHostType.Undefined)
+            {
+                entry.Status = ProcessingStatus.UndefinedHostType;
+                entry.Reason = hostError;
+                return;
+            }
+
+            XYZ point;
+            double rotation;
+            if (!TryGetTaskPoint(taskInstance, transform, out point, out rotation))
+            {
+                entry.Status = ProcessingStatus.InvalidParameters;
+                entry.Reason = "Не удалось определить точку вставки семейства задания.";
+                return;
+            }
+
+            List<ParameterWrite> writes;
+            string mappingError;
+            if (!TryBuildWriteOperations(taskInstance, task, out writes, out mappingError))
+            {
+                entry.Status = ProcessingStatus.InvalidParameters;
+                entry.Reason = mappingError;
+                return;
+            }
+
+            FamilySymbol openingSymbol = task.OpeningSymbol == null
+                ? null
+                : task.OpeningSymbol.Symbol;
+
+            if (openingSymbol == null)
+            {
+                entry.Status = ProcessingStatus.InvalidParameters;
+                entry.Reason = "Не выбрано семейство отверстия КР.";
+                return;
+            }
+
+            string internalError;
+            if (!ValidateInternalTargets(openingSymbol, out internalError))
+            {
+                entry.Status = ProcessingStatus.InvalidParameters;
+                entry.Reason = internalError;
+                return;
+            }
+
+            Element host = FindHost(activeDoc, point, hostType, searchRadiusFeet);
+            if (host == null)
+            {
+                entry.Status = ProcessingStatus.HostNotFound;
+                entry.Reason = string.Format(
+                    CultureInfo.CurrentCulture,
+                    "В радиусе {0:0} мм не найдена конструкция «{1}».",
+                    searchRadiusFeet / FeetPerMm,
+                    hostType == OpeningHostType.Floor ? "плита перекрытия" : "стена");
+                return;
+            }
+
+            Level level = ResolveLevel(activeDoc, host, point);
+            FamilyInstance opening = null;
+
+            Transaction transaction = null;
+            try
+            {
+                transaction = new Transaction(activeDoc, "Расстановка отверстия КР");
+                transaction.Start();
+
+                if (!openingSymbol.IsActive)
+                {
+                    openingSymbol.Activate();
+                    activeDoc.Regenerate();
+                }
+
+                opening = CreateOpeningInstance(activeDoc, openingSymbol, host, point, level);
+                if (opening == null)
+                    throw new InvalidOperationException(
+                        "Не удалось создать экземпляр выбранного семейства отверстия КР.");
+
+                SetInternalText(opening, SourceParameterName, sourceModelName);
+                SetInternalText(opening, UniqueIdParameterName, uniqueId);
+
+                Parameter comment = FindCommentParameter(opening);
+                if (comment != null && !string.IsNullOrEmpty(section))
+                    SetText(comment, section, CommentParameterName);
+
+                foreach (ParameterWrite write in writes)
+                {
+                    Parameter target = FindParameter(opening, write.TargetName);
+                    if (target == null)
+                    {
+                        throw new InvalidOperationException(string.Format(
+                            "У созданного отверстия не найден параметр «{0}».", write.TargetName));
+                    }
+
+                    WriteValue(target, write.Source, write.TargetName);
+                }
+
+                ApplyRotation(activeDoc, opening, point, rotation);
+                activeDoc.Regenerate();
+                transaction.Commit();
+
+                if (!string.IsNullOrEmpty(uniqueId))
+                    processedKeys.Add(key);
+
+                entry.Status = ProcessingStatus.Success;
+                entry.OpeningElementId = opening.Id.IntegerValue.ToString(CultureInfo.InvariantCulture);
+            }
+            catch (Exception ex)
+            {
+                if (transaction != null && transaction.HasStarted() && !transaction.HasEnded())
+                {
+                    try
+                    {
+                        transaction.RollBack();
+                    }
+                    catch (Exception)
+                    {
+                        // Игнорируем ошибку отката — исходная ошибка важнее.
+                    }
+                }
+
+                entry.Status = ProcessingStatus.PlacementFailed;
+                entry.Reason = "Не удалось разместить отверстие: " + ex.Message;
+                entry.OpeningElementId = string.Empty;
+            }
+            finally
+            {
+                if (transaction != null)
+                    transaction.Dispose();
+            }
+        }
+
+        private static OpeningHostType ResolveHostType(
+            FamilyInstance taskInstance,
+            out string error)
+        {
+            error = string.Empty;
+
+            string typeName = taskInstance.Symbol == null
+                ? string.Empty
+                : (taskInstance.Symbol.Name ?? string.Empty);
+
+            bool nameSaysFloor = Contains(typeName, "в плите");
+            bool nameSaysWall = Contains(typeName, "в стене");
+
+            bool floorParameter = IsYes(taskInstance, "В плите", "плит");
+            bool wallParameter = IsYes(taskInstance, "В стене", "стен");
+
+            bool floor = nameSaysFloor && floorParameter;
+            bool wall = nameSaysWall && wallParameter;
+
+            if (floor && !wall)
+                return OpeningHostType.Floor;
+
+            if (wall && !floor)
+                return OpeningHostType.Wall;
+
+            var reason = new List<string>();
+            if (!nameSaysFloor && !nameSaysWall)
+                reason.Add("в наименовании типоразмера нет подстроки «в плите» или «в стене»");
+            if (nameSaysFloor && !floorParameter)
+                reason.Add("параметр «В плите» не равен «Да»");
+            if (nameSaysWall && !wallParameter)
+                reason.Add("параметр «В стене» не равен «Да»");
+
+            error = "Не удалось определить тип конструкции: " +
+                    (reason.Count == 0 ? "противоречивые параметры" : string.Join("; ", reason)) + ".";
+            return OpeningHostType.Undefined;
+        }
+
+        private static string GetTaskTypeName(FamilyInstance taskInstance)
+        {
+            string symbolName = taskInstance.Symbol == null
+                ? string.Empty
+                : (taskInstance.Symbol.Name ?? string.Empty);
+
+            if (Contains(symbolName, "в плите"))
+                return "Отверстие в плите";
+            if (Contains(symbolName, "в стене"))
+                return "Отверстие в стене";
+
+            return string.IsNullOrEmpty(symbolName) ? "Отверстие" : symbolName;
+        }
+
+        private static bool TryGetTaskPoint(
+            FamilyInstance taskInstance,
+            Transform transform,
+            out XYZ point,
+            out double rotation)
+        {
+            point = null;
+            rotation = 0;
+
+            var locationPoint = taskInstance.Location as LocationPoint;
+            XYZ localPoint;
+            double localRotation = 0;
+
+            if (locationPoint != null)
+            {
+                localPoint = locationPoint.Point;
+                localRotation = locationPoint.Rotation;
+            }
+            else
+            {
+                BoundingBoxXYZ bounds = GetWorldBoundingBox(taskInstance);
+                if (bounds == null)
+                    return false;
+
+                localPoint = (bounds.Min + bounds.Max) * 0.5;
+            }
+
+            if (localPoint == null)
+                return false;
+
+            point = transform.OfPoint(localPoint);
+
+            XYZ localDirection = new XYZ(
+                Math.Cos(localRotation),
+                Math.Sin(localRotation),
+                0);
+            XYZ worldDirection = transform.OfVector(localDirection);
+
+            double length = Math.Sqrt(
+                worldDirection.X * worldDirection.X +
+                worldDirection.Y * worldDirection.Y);
+
+            if (length > 1e-9)
+                rotation = Math.Atan2(worldDirection.Y / length, worldDirection.X / length);
+
+            return true;
+        }
+
+        private static bool TryBuildWriteOperations(
+            FamilyInstance taskInstance,
+            TransferTaskSettings task,
+            out List<ParameterWrite> writes,
+            out string error)
+        {
+            writes = new List<ParameterWrite>();
+            error = string.Empty;
+
+            if (task.Mappings == null || task.Mappings.Count == 0)
+            {
+                error = "Для задания не настроено сопоставление параметров.";
+                return false;
+            }
+
+            if (task.OpeningSymbol == null || task.OpeningSymbol.Symbol == null)
+            {
+                error = "Не выбрано семейство отверстия КР.";
+                return false;
+            }
+
+            foreach (ParameterMappingRow mapping in task.Mappings)
+            {
+                if (mapping == null ||
+                    string.IsNullOrWhiteSpace(mapping.SourceParameter) ||
+                    string.IsNullOrWhiteSpace(mapping.TargetParameter))
+                {
+                    error = "В сопоставлении параметров есть незаполненная строка.";
+                    return false;
+                }
+
+                Parameter source = FindParameter(taskInstance, mapping.SourceParameter);
+                if (source == null)
+                {
+                    error = string.Format(
+                        "В семействе задания отсутствует параметр «{0}».", mapping.SourceParameter);
+                    return false;
+                }
+
+                if (!HasValue(source))
+                {
+                    error = string.Format(
+                        "В задании пустое или некорректное значение параметра «{0}».",
+                        mapping.SourceParameter);
+                    return false;
+                }
+
+                if (mapping.IsDimensional &&
+                    source.StorageType == StorageType.Double &&
+                    Math.Abs(source.AsDouble()) < 1e-9)
+                {
+                    error = string.Format(
+                        "Габаритный параметр «{0}» равен нулю.", mapping.SourceParameter);
+                    return false;
+                }
+
+                Parameter targetPrototype = FindParameterOnSymbol(
+                    task.OpeningSymbol.Symbol, mapping.TargetParameter);
+
+                if (targetPrototype == null)
+                {
+                    error = string.Format(
+                        "В семействе отверстия КР отсутствует параметр «{0}».",
+                        mapping.TargetParameter);
+                    return false;
+                }
+
+                if (targetPrototype.IsReadOnly)
+                {
+                    error = string.Format(
+                        "Параметр отверстия КР «{0}» доступен только для чтения.",
+                        mapping.TargetParameter);
+                    return false;
+                }
+
+                ParameterType sourceType = GetParameterType(source);
+                ParameterType targetType = GetParameterType(targetPrototype);
+
+                if (sourceType != ParameterType.Invalid &&
+                    targetType != ParameterType.Invalid &&
+                    !ParameterCompatibility.IsCompatible(sourceType, targetType))
+                {
+                    error = string.Format(
+                        "Параметры «{0}» → «{1}» несовместимы по типу.",
+                        mapping.SourceParameter, mapping.TargetParameter);
+                    return false;
+                }
+
+                if (!CanWriteStorage(source, targetPrototype))
+                {
+                    error = string.Format(
+                        "Значение параметра «{0}» нельзя записать в параметр «{1}». " +
+                        "Типы хранения значений несовместимы.",
+                        mapping.SourceParameter, mapping.TargetParameter);
+                    return false;
+                }
+
+                writes.Add(new ParameterWrite
+                {
+                    TargetName = mapping.TargetParameter,
+                    Source = source,
+                    IsDimensional = mapping.IsDimensional
+                });
+            }
+
+            return writes.Count > 0;
+        }
+
+        private static bool ValidateInternalTargets(FamilySymbol openingSymbol, out string error)
+        {
+            error = string.Empty;
+
+            if (FindParameterOnSymbol(openingSymbol, SourceParameterName) == null)
+            {
+                error = string.Format(
+                    "В семействе отверстия КР отсутствует параметр «{0}».", SourceParameterName);
+                return false;
+            }
+
+            if (FindParameterOnSymbol(openingSymbol, UniqueIdParameterName) == null)
+            {
+                error = string.Format(
+                    "В семействе отверстия КР отсутствует параметр «{0}».", UniqueIdParameterName);
+                return false;
+            }
+
+            Parameter source = FindParameterOnSymbol(openingSymbol, SourceParameterName);
+            Parameter uniqueId = FindParameterOnSymbol(openingSymbol, UniqueIdParameterName);
+
+            if (source.StorageType != StorageType.String ||
+                uniqueId.StorageType != StorageType.String)
+            {
+                error = string.Format(
+                    "Параметры «{0}» и «{1}» должны быть текстовыми.",
+                    SourceParameterName, UniqueIdParameterName);
+                return false;
+            }
+
+            if (source.IsReadOnly || uniqueId.IsReadOnly)
+            {
+                error = string.Format(
+                    "Параметры «{0}» и «{1}» должны быть доступны для записи.",
+                    SourceParameterName, UniqueIdParameterName);
+                return false;
+            }
+
+            return true;
+        }
+
+        private static FamilyInstance CreateOpeningInstance(
+            Document document,
+            FamilySymbol symbol,
+            Element host,
+            XYZ point,
+            Level level)
+        {
+            FamilyPlacementType placement = FamilyPlacementType.Invalid;
+            if (symbol.Family != null)
+                placement = symbol.Family.FamilyPlacementType;
+
+            if (placement == FamilyPlacementType.WorkPlaneBased)
+            {
+                FamilyInstance faceBased = CreateFaceBasedInstance(document, symbol, host, point);
+                if (faceBased != null)
+                    return faceBased;
+            }
+
+            return document.Create.NewFamilyInstance(
+                point, symbol, host, level, StructuralType.NonStructural);
+        }
+
+        private static FamilyInstance CreateFaceBasedInstance(
+            Document document,
+            FamilySymbol symbol,
+            Element host,
+            XYZ point)
+        {
+            var hostObject = host as HostObject;
+            if (hostObject == null)
+                return null;
+
+            var references = new List<Reference>();
+
+            if (host is Wall)
+            {
+                TryAddFaces(references, hostObject, ShellLayerType.Exterior);
+                TryAddFaces(references, hostObject, ShellLayerType.Interior);
+            }
+            else
+            {
+                TryAddTopBottomFaces(references, hostObject, true);
+                TryAddTopBottomFaces(references, hostObject, false);
+            }
+
+            Reference bestReference = null;
+            XYZ bestPoint = null;
+            XYZ bestDirection = null;
+            double bestDistance = double.MaxValue;
+
+            foreach (Reference reference in references)
+            {
+                Face face = host.GetGeometryObjectFromReference(reference) as Face;
+                if (face == null)
+                    continue;
+
+                IntersectionResult projection = face.Project(point);
+                if (projection == null || projection.XYZPoint == null)
+                    continue;
+
+                double distance = projection.XYZPoint.DistanceTo(point);
+                if (distance >= bestDistance)
+                    continue;
+
+                XYZ direction = XYZ.BasisX;
+                var planarFace = face as PlanarFace;
+                if (planarFace != null &&
+                    planarFace.XVector != null &&
+                    planarFace.XVector.GetLength() > 1e-9)
+                {
+                    direction = planarFace.XVector;
+                }
+
+                bestReference = reference;
+                bestPoint = projection.XYZPoint;
+                bestDirection = direction;
+                bestDistance = distance;
+            }
+
+            if (bestReference == null)
+                return null;
+
+            return document.Create.NewFamilyInstance(
+                bestReference, bestPoint, bestDirection, symbol);
+        }
+
+        private static void TryAddFaces(
+            ICollection<Reference> destination,
+            HostObject host,
+            ShellLayerType side)
+        {
+            try
+            {
+                foreach (Reference reference in HostObjectUtils.GetSideFaces(host, side))
+                    destination.Add(reference);
+            }
+            catch (Exception)
+            {
+                // У стены может не быть слоя с указанной стороны.
+            }
+        }
+
+        private static void TryAddTopBottomFaces(
+            ICollection<Reference> destination,
+            HostObject host,
+            bool top)
+        {
+            try
+            {
+                IList<Reference> faces = top
+                    ? HostObjectUtils.GetTopFaces(host)
+                    : HostObjectUtils.GetBottomFaces(host);
+
+                foreach (Reference reference in faces)
+                    destination.Add(reference);
+            }
+            catch (Exception)
+            {
+                // Плита может не иметь подходящих граней.
+            }
+        }
+
+        private static void ApplyRotation(
+            Document document,
+            FamilyInstance opening,
+            XYZ point,
+            double desiredRotation)
+        {
+            var locationPoint = opening.Location as LocationPoint;
+            double currentRotation = locationPoint == null ? 0 : locationPoint.Rotation;
+            double delta = NormalizeAngle(desiredRotation - currentRotation);
+
+            if (Math.Abs(delta) < 1e-4)
+                return;
+
+            XYZ center = locationPoint != null ? locationPoint.Point : point;
+
+            try
+            {
+                Line axis = Line.CreateBound(center, center + XYZ.BasisZ);
+                ElementTransformUtils.RotateElement(document, opening.Id, axis, delta);
+            }
+            catch (Exception)
+            {
+                // Для семейств, ориентация которых задаётся основой, поворот может быть
+                // недоступен — создание отверстия при этом не считается ошибкой.
+            }
+        }
+
+        private static Level ResolveLevel(Document document, Element host, XYZ point)
+        {
+            if (host != null && host.LevelId != ElementId.InvalidElementId)
+            {
+                var hostLevel = document.GetElement(host.LevelId) as Level;
+                if (hostLevel != null)
+                    return hostLevel;
+            }
+
+            List<Level> levels = new FilteredElementCollector(document)
+                .OfClass(typeof(Level))
+                .Cast<Level>()
+                .OrderBy(level => level.Elevation)
+                .ToList();
+
+            if (levels.Count == 0)
+                return null;
+
+            return levels
+                .OrderBy(level => Math.Abs(level.Elevation - point.Z))
+                .First();
+        }
+
+        private static Element FindHost(
+            Document document,
+            XYZ point,
+            OpeningHostType hostType,
+            double searchRadiusFeet)
+        {
+            BuiltInCategory category = hostType == OpeningHostType.Floor
+                ? BuiltInCategory.OST_Floors
+                : BuiltInCategory.OST_Walls;
+
+            var contained = new List<HostCandidate>();
+            var nearby = new List<HostCandidate>();
+
+            foreach (Element element in new FilteredElementCollector(document)
+                .OfCategory(category)
+                .WhereElementIsNotElementType())
+            {
+                BoundingBoxXYZ bounds = GetWorldBoundingBox(element);
+                if (bounds == null)
+                    continue;
+
+                double distance = DistanceToBox(point, bounds);
+                var candidate = new HostCandidate
+                {
+                    Element = element,
+                    Distance = distance,
+                    Volume = BoxVolume(bounds)
+                };
+
+                if (distance <= HostContainmentTolerance)
+                    contained.Add(candidate);
+                else if (distance <= searchRadiusFeet)
+                    nearby.Add(candidate);
+            }
+
+            if (contained.Count > 0)
+            {
+                return contained
+                    .OrderBy(candidate => candidate.Volume)
+                    .ThenBy(candidate => candidate.Distance)
+                    .First()
+                    .Element;
+            }
+
+            if (nearby.Count > 0)
+            {
+                return nearby
+                    .OrderBy(candidate => candidate.Distance)
+                    .ThenBy(candidate => candidate.Volume)
+                    .First()
+                    .Element;
+            }
+
+            return null;
+        }
+
+        private static HashSet<string> CollectProcessedKeys(Document document)
+        {
+            var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (FamilyInstance instance in new FilteredElementCollector(document)
+                .OfClass(typeof(FamilyInstance))
+                .Cast<FamilyInstance>())
+            {
+                if (instance.Category == null ||
+                    instance.Category.Id.IntegerValue != (int)BuiltInCategory.OST_Windows)
+                {
+                    continue;
+                }
+
+                Parameter source = FindParameter(instance, SourceParameterName);
+                Parameter uniqueId = FindParameter(instance, UniqueIdParameterName);
+                if (source == null || uniqueId == null)
+                    continue;
+
+                string sourceValue = ReadString(source);
+                string uniqueIdValue = ReadString(uniqueId);
+
+                if (!string.IsNullOrEmpty(sourceValue) && !string.IsNullOrEmpty(uniqueIdValue))
+                    keys.Add(MakeKey(sourceValue, uniqueIdValue));
+            }
+
+            return keys;
+        }
+
+        private static RevitLinkInstance FindLinkInstance(
+            Document activeDoc,
+            LinkedModelInfo link,
+            Document taskDocument)
+        {
+            List<RevitLinkInstance> links = new FilteredElementCollector(activeDoc)
+                .OfClass(typeof(RevitLinkInstance))
+                .Cast<RevitLinkInstance>()
+                .ToList();
+
+            RevitLinkInstance byInfo = null;
+            if (link != null)
+            {
+                byInfo = links.FirstOrDefault(x => x.Id == link.LinkInstanceId)
+                      ?? links.FirstOrDefault(x => string.Equals(
+                          x.Name, link.Name, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (taskDocument != null && !ReferenceEquals(taskDocument, activeDoc))
+            {
+                RevitLinkInstance byDocument = links.FirstOrDefault(x =>
+                {
+                    Document linked = x.GetLinkDocument();
+                    return linked != null && ReferenceEquals(linked, taskDocument);
+                });
+
+                if (byDocument != null)
+                    return byDocument;
+            }
+
+            return byInfo;
+        }
+
+        private static string GetSourceModelName(
+            Document taskDocument,
+            LinkedModelInfo link,
+            TransferTaskSettings task)
+        {
+            if (task != null && task.TaskSymbol != null &&
+                !string.IsNullOrWhiteSpace(task.TaskSymbol.SourceModelName))
+            {
+                return task.TaskSymbol.SourceModelName;
+            }
+
+            if (link != null && !string.IsNullOrWhiteSpace(link.Name))
+                return link.Name;
+
+            return taskDocument == null ? string.Empty : taskDocument.Title;
+        }
+
+        private static string GetSection(
+            LinkedModelInfo link,
+            Document taskDocument,
+            string sourceModelName)
+        {
+            var candidates = new List<string>();
+            if (link != null)
+            {
+                candidates.Add(link.Path);
+                candidates.Add(link.Name);
+            }
+
+            candidates.Add(sourceModelName);
+            if (taskDocument != null)
+                candidates.Add(taskDocument.Title);
+
+            foreach (string candidate in candidates)
+            {
+                if (string.IsNullOrEmpty(candidate))
+                    continue;
+
+                foreach (string marker in SectionMarkers)
+                {
+                    if (candidate.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0)
+                        return marker;
+                }
+            }
+
+            return string.Empty;
+        }
+
+        private static string MakeKey(string sourceModelName, string uniqueId)
+        {
+            return (sourceModelName ?? string.Empty).Trim() +
+                   "\u0001" +
+                   (uniqueId ?? string.Empty).Trim();
+        }
+
+        private static bool IsYes(FamilyInstance instance, string exactName, string keyword)
+        {
+            Parameter parameter = FindParameter(instance, exactName);
+            if (parameter == null)
+                parameter = FindParameterByKeyword(instance, keyword);
+
+            return parameter != null && IsTruthy(parameter);
+        }
+
+        private static bool IsTruthy(Parameter parameter)
+        {
+            if (parameter == null)
+                return false;
+
+            switch (parameter.StorageType)
+            {
+                case StorageType.Integer:
+                    return parameter.AsInteger() != 0;
+
+                case StorageType.Double:
+                    return Math.Abs(parameter.AsDouble()) > 1e-9;
+
+                case StorageType.String:
+                    string text = parameter.AsString();
+                    return string.Equals(text, "Да", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(text, "Yes", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(text, "True", StringComparison.OrdinalIgnoreCase) ||
+                           text == "1";
+
+                default:
+                    return false;
+            }
+        }
+
+        private static Parameter FindParameterByKeyword(Element element, string keyword)
+        {
+            if (element == null || string.IsNullOrEmpty(keyword))
+                return null;
+
+            foreach (Parameter parameter in element.Parameters)
+            {
+                if (parameter.Definition == null)
+                    continue;
+
+                string name = parameter.Definition.Name;
+                if (!string.IsNullOrEmpty(name) &&
+                    name.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return parameter;
+                }
+            }
+
+            return null;
+        }
+
+        private static Parameter FindParameter(Element element, string name)
+        {
+            if (element == null || string.IsNullOrWhiteSpace(name))
+                return null;
+
+            Parameter parameter = element.LookupParameter(name);
+            if (parameter != null)
+                return parameter;
+
+            parameter = FindParameterInCollection(element.Parameters, name);
+            if (parameter != null)
+                return parameter;
+
+            var instance = element as FamilyInstance;
+            if (instance != null && instance.Symbol != null)
+                return FindParameterOnSymbol(instance.Symbol, name);
+
+            var symbol = element as FamilySymbol;
+            if (symbol != null)
+                return FindParameterOnSymbol(symbol, name);
+
+            return null;
+        }
+
+        private static Parameter FindParameterOnSymbol(FamilySymbol symbol, string name)
+        {
+            if (symbol == null)
+                return null;
+
+            Parameter parameter = FindParameterInCollection(symbol.Parameters, name);
+            if (parameter != null)
+                return parameter;
+
+            if (symbol.Family != null)
+                return FindParameterInCollection(symbol.Family.Parameters, name);
+
+            return null;
+        }
+
+        private static Parameter FindParameterInCollection(
+            ParameterSet parameters,
+            string name)
+        {
+            if (parameters == null)
+                return null;
+
+            foreach (Parameter parameter in parameters.Cast<Parameter>())
+            {
+                if (parameter.Definition == null)
+                    continue;
+
+                if (string.Equals(parameter.Definition.Name, name,
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    return parameter;
+                }
+            }
+
+            return null;
+        }
+
+        private static Parameter FindCommentParameter(Element element)
+        {
+            Parameter parameter = FindParameter(element, CommentParameterName);
+            if (parameter != null)
+                return parameter;
+
+            return element == null
+                ? null
+                : element.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS);
+        }
+
+        private static bool HasValue(Parameter parameter)
+        {
+            if (parameter == null)
+                return false;
+
+            switch (parameter.StorageType)
+            {
+                case StorageType.String:
+                    return !string.IsNullOrWhiteSpace(parameter.AsString());
+
+                case StorageType.ElementId:
+                    return parameter.AsElementId() != ElementId.InvalidElementId;
+
+                case StorageType.Integer:
+                case StorageType.Double:
+                    return true;
+
+                default:
+                    return false;
+            }
+        }
+
+        private static bool CanWriteStorage(Parameter source, Parameter target)
+        {
+            if (source == null || target == null)
+                return false;
+
+            switch (target.StorageType)
+            {
+                case StorageType.String:
+                    return source.StorageType == StorageType.String ||
+                           source.StorageType == StorageType.Integer ||
+                           source.StorageType == StorageType.Double;
+
+                case StorageType.Integer:
+                case StorageType.Double:
+                    return source.StorageType == StorageType.Integer ||
+                           source.StorageType == StorageType.Double ||
+                           source.StorageType == StorageType.String;
+
+                case StorageType.ElementId:
+                    return source.StorageType == StorageType.ElementId;
+
+                default:
+                    return false;
+            }
+        }
+
+        private static ParameterType GetParameterType(Parameter parameter)
+        {
+            if (parameter == null || parameter.Definition == null)
+                return ParameterType.Invalid;
+
+            try
+            {
+                return parameter.Definition.ParameterType;
+            }
+            catch (Exception)
+            {
+                return ParameterType.Invalid;
+            }
+        }
+
+        private static void WriteValue(Parameter target, Parameter source, string targetName)
+        {
+            if (target == null || source == null)
+                throw new InvalidOperationException("Параметр для записи не найден.");
+
+            if (target.IsReadOnly)
+            {
+                throw new InvalidOperationException(string.Format(
+                    "Параметр «{0}» доступен только для чтения.", targetName));
+            }
+
+            bool written;
+            switch (target.StorageType)
+            {
+                case StorageType.String:
+                    written = target.Set(GetText(source));
+                    break;
+
+                case StorageType.Integer:
+                    written = target.Set(GetInteger(source));
+                    break;
+
+                case StorageType.Double:
+                    written = target.Set(GetDouble(source));
+                    break;
+
+                case StorageType.ElementId:
+                    written = target.Set(source.AsElementId());
+                    break;
+
+                default:
+                    throw new InvalidOperationException(string.Format(
+                        "Тип параметра «{0}» не поддерживается для записи.", targetName));
+            }
+
+            if (!written)
+            {
+                throw new InvalidOperationException(string.Format(
+                    "Не удалось записать значение в параметр «{0}».", targetName));
+            }
+        }
+
+        private static void SetInternalText(Element element, string parameterName, string value)
+        {
+            Parameter parameter = FindParameter(element, parameterName);
+            if (parameter == null)
+            {
+                throw new InvalidOperationException(string.Format(
+                    "У созданного отверстия не найден параметр «{0}».", parameterName));
+            }
+
+            SetText(parameter, value, parameterName);
+        }
+
+        private static void SetText(Parameter parameter, string value, string parameterName)
+        {
+            if (parameter.StorageType != StorageType.String)
+            {
+                throw new InvalidOperationException(string.Format(
+                    "Параметр «{0}» должен быть текстовым.", parameterName));
+            }
+
+            if (!parameter.Set(value ?? string.Empty))
+            {
+                throw new InvalidOperationException(string.Format(
+                    "Не удалось записать значение в параметр «{0}».", parameterName));
+            }
+        }
+
+        private static string GetText(Parameter source)
+        {
+            if (source.StorageType == StorageType.String)
+                return source.AsString() ?? string.Empty;
+
+            string display = source.AsValueString();
+            if (!string.IsNullOrEmpty(display))
+                return display;
+
+            if (source.StorageType == StorageType.Integer)
+                return source.AsInteger().ToString(CultureInfo.InvariantCulture);
+
+            if (source.StorageType == StorageType.Double)
+                return source.AsDouble().ToString("R", CultureInfo.InvariantCulture);
+
+            return string.Empty;
+        }
+
+        private static int GetInteger(Parameter source)
+        {
+            switch (source.StorageType)
+            {
+                case StorageType.Integer:
+                    return source.AsInteger();
+
+                case StorageType.Double:
+                    return (int)Math.Round(source.AsDouble());
+
+                case StorageType.String:
+                    string text = source.AsString();
+                    int number;
+                    if (int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out number) ||
+                        int.TryParse(text, NumberStyles.Integer, CultureInfo.CurrentCulture, out number))
+                    {
+                        return number;
+                    }
+
+                    if (string.Equals(text, "Да", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(text, "Yes", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(text, "True", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return 1;
+                    }
+
+                    return 0;
+
+                default:
+                    return 0;
+            }
+        }
+
+        private static double GetDouble(Parameter source)
+        {
+            switch (source.StorageType)
+            {
+                case StorageType.Double:
+                    return source.AsDouble();
+
+                case StorageType.Integer:
+                    return source.AsInteger();
+
+                case StorageType.String:
+                    string text = source.AsString();
+                    double number;
+                    if (double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands,
+                            CultureInfo.InvariantCulture, out number) ||
+                        double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands,
+                            CultureInfo.CurrentCulture, out number))
+                    {
+                        return number;
+                    }
+
+                    return 0;
+
+                default:
+                    return 0;
+            }
+        }
+
+        private static string ReadString(Parameter parameter)
+        {
+            if (parameter == null)
+                return string.Empty;
+
+            if (parameter.StorageType == StorageType.String)
+                return parameter.AsString() ?? string.Empty;
+
+            string display = parameter.AsValueString();
+            if (!string.IsNullOrEmpty(display))
+                return display;
+
+            if (parameter.StorageType == StorageType.Integer)
+                return parameter.AsInteger().ToString(CultureInfo.InvariantCulture);
+
+            if (parameter.StorageType == StorageType.Double)
+                return parameter.AsDouble().ToString("R", CultureInfo.InvariantCulture);
+
+            return string.Empty;
+        }
+
+        private static bool Contains(string text, string value)
+        {
+            return !string.IsNullOrEmpty(text) &&
+                   text.IndexOf(value, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static double NormalizeAngle(double angle)
+        {
+            while (angle > Math.PI)
+                angle -= 2 * Math.PI;
+            while (angle < -Math.PI)
+                angle += 2 * Math.PI;
+            return angle;
+        }
+
+        private static BoundingBoxXYZ GetWorldBoundingBox(Element element)
+        {
+            BoundingBoxXYZ bounds = element.get_BoundingBox(null);
+            if (bounds == null)
+                return null;
+
+            Transform transform = bounds.Transform ?? Transform.Identity;
+            XYZ min = null;
+            XYZ max = null;
+
+            for (int x = 0; x <= 1; x++)
+            {
+                for (int y = 0; y <= 1; y++)
+                {
+                    for (int z = 0; z <= 1; z++)
+                    {
+                        XYZ local = new XYZ(
+                            x == 0 ? bounds.Min.X : bounds.Max.X,
+                            y == 0 ? bounds.Min.Y : bounds.Max.Y,
+                            z == 0 ? bounds.Min.Z : bounds.Max.Z);
+
+                        XYZ world = transform.OfPoint(local);
+
+                        min = min == null
+                            ? world
+                            : new XYZ(
+                                Math.Min(min.X, world.X),
+                                Math.Min(min.Y, world.Y),
+                                Math.Min(min.Z, world.Z));
+
+                        max = max == null
+                            ? world
+                            : new XYZ(
+                                Math.Max(max.X, world.X),
+                                Math.Max(max.Y, world.Y),
+                                Math.Max(max.Z, world.Z));
+                    }
+                }
+            }
+
+            return new BoundingBoxXYZ { Min = min, Max = max };
+        }
+
+        private static double DistanceToBox(XYZ point, BoundingBoxXYZ bounds)
+        {
+            double dx = Math.Max(
+                Math.Max(bounds.Min.X - point.X, 0),
+                point.X - bounds.Max.X);
+            double dy = Math.Max(
+                Math.Max(bounds.Min.Y - point.Y, 0),
+                point.Y - bounds.Max.Y);
+            double dz = Math.Max(
+                Math.Max(bounds.Min.Z - point.Z, 0),
+                point.Z - bounds.Max.Z);
+
+            return Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        }
+
+        private static double BoxVolume(BoundingBoxXYZ bounds)
+        {
+            return Math.Abs((bounds.Max.X - bounds.Min.X) *
+                            (bounds.Max.Y - bounds.Min.Y) *
+                            (bounds.Max.Z - bounds.Min.Z));
+        }
+
+        private sealed class ParameterWrite
+        {
+            public string TargetName { get; set; }
+
+            public Parameter Source { get; set; }
+
+            public bool IsDimensional { get; set; }
+        }
+
+        private sealed class HostCandidate
+        {
+            public Element Element { get; set; }
+
+            public double Distance { get; set; }
+
+            public double Volume { get; set; }
+        }
+    }
+}

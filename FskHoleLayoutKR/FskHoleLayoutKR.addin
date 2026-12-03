@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>FskHoleLayoutKR</Name>
+    <Assembly>__ASSEMBLY_PATH__</Assembly>
+    <AddInId>df70dd29-5ed7-4db2-9483-228bbe5ad06a</AddInId>
+    <FullClassName>FskHoleLayoutKR.App</FullClassName>
+    <VendorId>YOURVENDOR</VendorId>
+    <VendorDescription>Your company</VendorDescription>
+  </AddIn>
+</RevitAddIns>

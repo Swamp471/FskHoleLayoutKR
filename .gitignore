@@ -1,0 +1,18 @@
+# Сборка
+[Bb]in/
+[Oo]bj/
+.vs/
+*.user
+*.suo
+
+# NuGet
+packages/
+*.nupkg
+
+# Тестовые модели Revit (большие файлы, GitHub не принимает >100 МБ)
+*.rvt
+*.rfa
+
+# Временные файлы
+*.log
+*.tmp

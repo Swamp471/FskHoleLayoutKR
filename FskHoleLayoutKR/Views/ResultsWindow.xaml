@@ -1,0 +1,147 @@
+<Window x:Class="FskHoleLayoutKR.Views.ResultsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:FskHoleLayoutKR.Views"
+        Title="Результаты расстановки отверстий"
+        Height="520" Width="1280"
+        MinHeight="360" MinWidth="980"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        ResizeMode="NoResize"
+        Background="Transparent"
+        FontFamily="Segoe UI">
+    <Window.Resources>
+        <SolidColorBrush x:Key="AccentBrush" Color="#F25A22" />
+        <SolidColorBrush x:Key="AccentDarkBrush" Color="#D94D18" />
+        <SolidColorBrush x:Key="AccentSoftBrush" Color="#FFF3EE" />
+        <SolidColorBrush x:Key="BorderBrushSoft" Color="#E4E4E4" />
+
+        <Style x:Key="ContentAccentButton" TargetType="Button">
+            <Setter Property="Background" Value="White" />
+            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="14,6" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="10,7" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+
+        <Style x:Key="CellTextStyle" TargetType="TextBlock">
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="TextAlignment" Value="Center" />
+            <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
+        </Style>
+
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <local:TitleBar Grid.Row="0"
+                        x:Name="HeaderBar"
+                        TitleText="Результаты расстановки отверстий" />
+
+        <Border Grid.Row="1" Background="White">
+            <Grid Margin="18">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <TextBlock Grid.Row="0"
+                           Margin="2,0,2,10"
+                           FontSize="12"
+                           Foreground="#6B6B6B"
+                           TextWrapping="Wrap"
+                           Text="Журнал обработки заданий. Результат можно выгрузить в Excel." />
+
+                <Border Grid.Row="1"
+                        Background="White" BorderBrush="{StaticResource BorderBrushSoft}"
+                        BorderThickness="1" CornerRadius="8" Padding="1">
+                <DataGrid x:Name="LogGrid"
+                      AutoGenerateColumns="False"
+                      IsReadOnly="True"
+                      HeadersVisibility="Column"
+                      SelectionMode="Single"
+                      CanUserSortColumns="True"
+                      GridLinesVisibility="Horizontal"
+                      HorizontalGridLinesBrush="#EFEFEF"
+                      BorderThickness="0"
+                      Background="White"
+                      RowBackground="White"
+                      RowHeight="30"
+                      AlternatingRowBackground="#FAFAFA">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Id задания" Binding="{Binding TaskElementId}" Width="110"
+                                        ElementStyle="{StaticResource CellTextStyle}" />
+                    <DataGridTextColumn x:Name="IdentifierColumn" Header="Идентификатор задания" Binding="{Binding Identifier}" Width="320"
+                                        ElementStyle="{StaticResource CellTextStyle}" />
+                    <DataGridTextColumn Header="Тип отверстия" Binding="{Binding OpeningType}" Width="170"
+                                        ElementStyle="{StaticResource CellTextStyle}" />
+                    <DataGridTextColumn Header="id отверстия КР" Binding="{Binding OpeningElementId}" Width="150"
+                                        ElementStyle="{StaticResource CellTextStyle}" />
+                    <DataGridTextColumn Header="Результат" Binding="{Binding StatusText}" Width="200"
+                                        ElementStyle="{StaticResource CellTextStyle}" />
+                    <DataGridTextColumn x:Name="ReasonColumn" Header="Причина" Binding="{Binding ReasonText}" Width="*"
+                                        ElementStyle="{StaticResource CellTextStyle}" />
+                </DataGrid.Columns>
+            </DataGrid>
+                </Border>
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="2" Background="White" Padding="20,12" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="0,1,0,0">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="CornerRadius" Value="0,0,12,12" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
+                            <Setter Property="CornerRadius" Value="0" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Width="190" Height="36"
+                        Style="{StaticResource ContentAccentButton}"
+                        Content="Экспорт в Excel"
+                        Click="ExportButton_Click" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>
