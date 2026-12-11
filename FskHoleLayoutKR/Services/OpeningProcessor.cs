@@ -87,16 +87,40 @@ namespace FskHoleLayoutKR.Services
                     activeDoc, settings.SelectedLinkedModel, taskDocument);
 
                 Transform transform = Transform.Identity;
-                if (!ReferenceEquals(taskDocument, activeDoc) && linkInstance != null)
+                string transformError = string.Empty;
+
+                if (!ReferenceEquals(taskDocument, activeDoc))
                 {
-                    try
+                    if (linkInstance == null)
                     {
-                        transform = linkInstance.GetTotalTransform();
+                        transformError =
+                            "Не найдена связь, из которой загружено задание, — " +
+                            "координаты задания нельзя перевести в активную модель.";
                     }
-                    catch (Exception)
+                    else
                     {
-                        transform = Transform.Identity;
+                        try
+                        {
+                            transform = linkInstance.GetTotalTransform();
+                        }
+                        catch (Exception ex)
+                        {
+                            transformError =
+                                "Не удалось получить трансформацию связи: " + ex.Message;
+                        }
                     }
+                }
+
+                if (!string.IsNullOrEmpty(transformError))
+                {
+                    entries.Add(new ProcessingLogEntry
+                    {
+                        Section = linkSection,
+                        OpeningType = task.TaskSymbol.DisplayName,
+                        Status = ProcessingStatus.PlacementFailed,
+                        Reason = transformError
+                    });
+                    continue;
                 }
 
                 string sourceModelName = GetSourceModelName(
