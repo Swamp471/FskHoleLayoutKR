@@ -44,12 +44,17 @@ namespace FskHoleLayoutKR.Services
 
             HashSet<string> processedKeys = CollectProcessedKeys(activeDoc);
 
+            string linkSection = settings.SelectedLinkedModel == null
+                ? string.Empty
+                : settings.SelectedLinkedModel.Section;
+
             foreach (TransferTaskSettings task in settings.Tasks)
             {
                 if (task == null || task.TaskSymbol == null || task.TaskSymbol.Symbol == null)
                 {
                     entries.Add(new ProcessingLogEntry
                     {
+                        Section = linkSection,
                         Status = ProcessingStatus.InvalidParameters,
                         Reason = "Не выбрано семейство задания ОВиВК."
                     });
@@ -70,6 +75,7 @@ namespace FskHoleLayoutKR.Services
                 {
                     entries.Add(new ProcessingLogEntry
                     {
+                        Section = linkSection,
                         OpeningType = task.TaskSymbol.DisplayName,
                         Status = ProcessingStatus.InvalidParameters,
                         Reason = "Не удалось получить документ связанной модели с заданием."
@@ -153,6 +159,7 @@ namespace FskHoleLayoutKR.Services
                 {
                     TaskElementId = taskInstance.Id.IntegerValue.ToString(CultureInfo.InvariantCulture),
                     Identifier = taskInstance.UniqueId ?? string.Empty,
+                    Section = section,
                     OpeningType = GetTaskTypeName(taskInstance),
                     OpeningElementId = string.Empty,
                     Status = ProcessingStatus.Success,

@@ -109,6 +109,8 @@
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Id задания" Binding="{Binding TaskElementId}" Width="110"
                                         ElementStyle="{StaticResource CellTextStyle}" />
+                    <DataGridTextColumn Header="Раздел" Binding="{Binding Section}" Width="80"
+                                        ElementStyle="{StaticResource CellTextStyle}" />
                     <DataGridTextColumn x:Name="IdentifierColumn" Header="Идентификатор задания" Binding="{Binding Identifier}" Width="320"
                                         ElementStyle="{StaticResource CellTextStyle}" />
                     <DataGridTextColumn Header="Тип отверстия" Binding="{Binding OpeningType}" Width="170"

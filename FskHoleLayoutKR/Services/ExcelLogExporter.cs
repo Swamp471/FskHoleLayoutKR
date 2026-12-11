@@ -18,6 +18,7 @@ namespace FskHoleLayoutKR.Services
                 string[] headers =
                 {
                     "Id задания",
+                    "Раздел",
                     "Идентификатор задания",
                     "Тип отверстия",
                     "id отверстия КР",
@@ -32,11 +33,12 @@ namespace FskHoleLayoutKR.Services
                 foreach (ProcessingLogEntry entry in entries)
                 {
                     sheet.Cell(row, 1).Value = entry.TaskElementId;
-                    sheet.Cell(row, 2).Value = entry.Identifier;
-                    sheet.Cell(row, 3).Value = entry.OpeningType;
-                    sheet.Cell(row, 4).Value = entry.OpeningElementId;
-                    sheet.Cell(row, 5).Value = entry.StatusText;
-                    sheet.Cell(row, 6).Value = entry.ReasonText;
+                    sheet.Cell(row, 2).Value = entry.Section;
+                    sheet.Cell(row, 3).Value = entry.Identifier;
+                    sheet.Cell(row, 4).Value = entry.OpeningType;
+                    sheet.Cell(row, 5).Value = entry.OpeningElementId;
+                    sheet.Cell(row, 6).Value = entry.StatusText;
+                    sheet.Cell(row, 7).Value = entry.ReasonText;
                     row++;
                 }
 

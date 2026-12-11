@@ -12,6 +12,11 @@ namespace FskHoleLayoutKR.Models
 
         public string Identifier { get; set; }
 
+        /// <summary>
+        /// Наименование раздела задания (ОВ, ВК, ЭОМ, СС) из имени модели.
+        /// </summary>
+        public string Section { get; set; }
+
         public string OpeningType { get; set; }
 
         /// <summary>
