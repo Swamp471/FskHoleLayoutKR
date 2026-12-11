@@ -256,19 +256,16 @@ namespace FskHoleLayoutKR.Services
                 return;
             }
 
-            Element host = FindHost(activeDoc, point, hostType, searchRadiusFeet);
-            if (host == null)
+            string matchError;
+            HostMatch match = FindHost(activeDoc, point, hostType, searchRadiusFeet, out matchError);
+            if (match == null)
             {
                 entry.Status = ProcessingStatus.HostNotFound;
-                entry.Reason = string.Format(
-                    CultureInfo.CurrentCulture,
-                    "В радиусе {0:0} мм не найдена конструкция «{1}».",
-                    searchRadiusFeet / FeetPerMm,
-                    hostType == OpeningHostType.Floor ? "плита перекрытия" : "стена");
+                entry.Reason = matchError;
                 return;
             }
 
-            Level level = ResolveLevel(activeDoc, host, point);
+            Level level = ResolveLevel(activeDoc, match.Element, point);
             FamilyInstance opening = null;
 
             Transaction transaction = null;
@@ -283,7 +280,7 @@ namespace FskHoleLayoutKR.Services
                     activeDoc.Regenerate();
                 }
 
-                opening = CreateOpeningInstance(activeDoc, openingSymbol, host, point, level);
+                opening = CreateOpeningInstance(activeDoc, openingSymbol, match, point, level);
                 if (opening == null)
                     throw new InvalidOperationException(
                         "Не удалось создать экземпляр выбранного семейства отверстия КР.");
@@ -594,7 +591,7 @@ namespace FskHoleLayoutKR.Services
         private static FamilyInstance CreateOpeningInstance(
             Document document,
             FamilySymbol symbol,
-            Element host,
+            HostMatch match,
             XYZ point,
             Level level)
         {
@@ -602,30 +599,32 @@ namespace FskHoleLayoutKR.Services
             if (symbol.Family != null)
                 placement = symbol.Family.FamilyPlacementType;
 
-            if (placement == FamilyPlacementType.WorkPlaneBased)
+            if (placement == FamilyPlacementType.WorkPlaneBased && match.Reference != null)
             {
-                FamilyInstance faceBased = CreateFaceBasedInstance(document, symbol, host, point);
-                if (faceBased != null)
-                    return faceBased;
+                return document.Create.NewFamilyInstance(
+                    match.Reference, match.FacePoint, match.Direction, symbol);
             }
 
             return document.Create.NewFamilyInstance(
-                point, symbol, host, level, StructuralType.NonStructural);
+                point, symbol, match.Element, level, StructuralType.NonStructural);
         }
 
-        private static FamilyInstance CreateFaceBasedInstance(
-            Document document,
-            FamilySymbol symbol,
-            Element host,
-            XYZ point)
+        /// <summary>
+        /// Ближайшая подходящая грань конструкции. Точка должна попадать в контур грани —
+        /// это учитывает высоту стены и реальную форму плиты, а не только габаритную рамку.
+        /// </summary>
+        private static FaceProjection FindBestFaceProjection(
+            Element element,
+            XYZ point,
+            OpeningHostType hostType)
         {
-            var hostObject = host as HostObject;
+            var hostObject = element as HostObject;
             if (hostObject == null)
                 return null;
 
             var references = new List<Reference>();
 
-            if (host is Wall)
+            if (hostType == OpeningHostType.Wall)
             {
                 TryAddFaces(references, hostObject, ShellLayerType.Exterior);
                 TryAddFaces(references, hostObject, ShellLayerType.Interior);
@@ -636,14 +635,11 @@ namespace FskHoleLayoutKR.Services
                 TryAddTopBottomFaces(references, hostObject, false);
             }
 
-            Reference bestReference = null;
-            XYZ bestPoint = null;
-            XYZ bestDirection = null;
-            double bestDistance = double.MaxValue;
+            FaceProjection best = null;
 
             foreach (Reference reference in references)
             {
-                Face face = host.GetGeometryObjectFromReference(reference) as Face;
+                Face face = element.GetGeometryObjectFromReference(reference) as Face;
                 if (face == null)
                     continue;
 
@@ -651,8 +647,22 @@ namespace FskHoleLayoutKR.Services
                 if (projection == null || projection.XYZPoint == null)
                     continue;
 
+                if (projection.UVPoint != null)
+                {
+                    try
+                    {
+                        // Контур грани ограничен и по высоте стены, и по реальной форме плиты.
+                        if (!face.IsInside(projection.UVPoint))
+                            continue;
+                    }
+                    catch (Exception)
+                    {
+                        // Грань без параметризации — остаётся проверка по расстоянию.
+                    }
+                }
+
                 double distance = projection.XYZPoint.DistanceTo(point);
-                if (distance >= bestDistance)
+                if (best != null && distance >= best.Distance)
                     continue;
 
                 XYZ direction = XYZ.BasisX;
@@ -664,17 +674,229 @@ namespace FskHoleLayoutKR.Services
                     direction = planarFace.XVector;
                 }
 
-                bestReference = reference;
-                bestPoint = projection.XYZPoint;
-                bestDirection = direction;
-                bestDistance = distance;
+                best = new FaceProjection
+                {
+                    Reference = reference,
+                    Point = projection.XYZPoint,
+                    Direction = direction,
+                    Distance = distance
+                };
             }
 
-            if (bestReference == null)
+            return best;
+        }
+
+        private static HostMatch BuildWallMatch(Element element, XYZ point)
+        {
+            BoundingBoxXYZ bounds = GetWorldBoundingBox(element);
+            if (bounds == null)
                 return null;
 
-            return document.Create.NewFamilyInstance(
-                bestReference, bestPoint, bestDirection, symbol);
+            FaceProjection projection = FindBestFaceProjection(
+                element, point, OpeningHostType.Wall);
+
+            // Нет грани, в контур которой попадает точка (в том числе выше/ниже стены) —
+            // такая стена не может быть основой.
+            if (projection == null)
+                return null;
+
+            var wall = element as Wall;
+            double halfWidth = 0;
+            double axisDistance;
+
+            bool hasAxis = false;
+            double axisDistanceValue = double.MaxValue;
+
+            if (wall != null)
+            {
+                try
+                {
+                    var location = wall.Location as LocationCurve;
+                    Curve curve = location == null ? null : location.Curve;
+                    if (curve != null)
+                    {
+                        double baseZ = curve.GetEndPoint(0).Z;
+                        var flatPoint = new XYZ(point.X, point.Y, baseZ);
+                        IntersectionResult result = curve.Project(flatPoint);
+                        if (result != null)
+                        {
+                            hasAxis = true;
+                            axisDistanceValue = result.Distance;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    hasAxis = false;
+                }
+            }
+
+            if (wall != null)
+            {
+                try
+                {
+                    halfWidth = Math.Abs(wall.Width) * 0.5;
+                }
+                catch (Exception)
+                {
+                    halfWidth = 0;
+                }
+            }
+
+            if (hasAxis)
+            {
+                axisDistance = axisDistanceValue;
+            }
+            else
+            {
+                // Стены без осевой линии (витражи, in-place) — откат на габаритную рамку.
+                axisDistance = DistanceToBox(point, bounds);
+                halfWidth = 0;
+            }
+
+            bool insideThickness =
+                axisDistance <= halfWidth + HostContainmentTolerance;
+
+            // Высота: точка должна попадать в пределы стены по Z.
+            bool insideHeight =
+                point.Z >= bounds.Min.Z - HostContainmentTolerance &&
+                point.Z <= bounds.Max.Z + HostContainmentTolerance;
+
+            return new HostMatch
+            {
+                Element = element,
+                Reference = projection.Reference,
+                FacePoint = projection.Point,
+                Direction = projection.Direction,
+                FaceDistance = projection.Distance,
+                PlanDistance = Math.Max(0, axisDistance - halfWidth),
+                Volume = BoxVolume(bounds),
+                IsContained = insideThickness && insideHeight
+            };
+        }
+
+        private static HostMatch BuildFloorMatch(Element element, XYZ point)
+        {
+            FaceProjection projection = FindBestFaceProjection(
+                element, point, OpeningHostType.Floor);
+
+            // Для плиты попадание в контур верхней/нижней грани и есть «точка внутри».
+            if (projection == null)
+                return null;
+
+            BoundingBoxXYZ bounds = GetWorldBoundingBox(element);
+
+            return new HostMatch
+            {
+                Element = element,
+                Reference = projection.Reference,
+                FacePoint = projection.Point,
+                Direction = projection.Direction,
+                FaceDistance = projection.Distance,
+                PlanDistance = 0,
+                Volume = bounds == null ? 0 : BoxVolume(bounds),
+                IsContained = true
+            };
+        }
+
+        private static HostMatch FindHost(
+            Document document,
+            XYZ point,
+            OpeningHostType hostType,
+            double searchRadiusFeet,
+            out string reason)
+        {
+            reason = string.Empty;
+
+            BuiltInCategory category = hostType == OpeningHostType.Floor
+                ? BuiltInCategory.OST_Floors
+                : BuiltInCategory.OST_Walls;
+
+            var contained = new List<HostMatch>();
+            var nearby = new List<HostMatch>();
+            bool anyElement = false;
+
+            foreach (Element element in new FilteredElementCollector(document)
+                .OfCategory(category)
+                .WhereElementIsNotElementType())
+            {
+                BoundingBoxXYZ bounds = GetWorldBoundingBox(element);
+                if (bounds == null)
+                    continue;
+
+                double margin = HostContainmentTolerance + GetHalfWidth(element);
+                if (DistanceToBox(point, bounds) > searchRadiusFeet + margin)
+                    continue;
+
+                anyElement = true;
+
+                HostMatch match = hostType == OpeningHostType.Wall
+                    ? BuildWallMatch(element, point)
+                    : BuildFloorMatch(element, point);
+
+                if (match == null)
+                    continue;
+
+                // Проекция точки на грань не должна «уезжать» дальше лимита поиска.
+                if (match.FaceDistance > searchRadiusFeet)
+                    continue;
+
+                if (match.IsContained)
+                    contained.Add(match);
+                else if (match.PlanDistance <= searchRadiusFeet)
+                    nearby.Add(match);
+            }
+
+            HostMatch best = null;
+
+            if (contained.Count > 0)
+            {
+                best = contained
+                    .OrderBy(candidate => candidate.FaceDistance)
+                    .ThenBy(candidate => candidate.Volume)
+                    .First();
+            }
+            else if (nearby.Count > 0)
+            {
+                best = nearby
+                    .OrderBy(candidate => candidate.PlanDistance)
+                    .ThenBy(candidate => candidate.FaceDistance)
+                    .First();
+            }
+
+            if (best != null)
+                return best;
+
+            string hostName = hostType == OpeningHostType.Floor ? "плита перекрытия" : "стена";
+            reason = anyElement
+                ? string.Format(
+                    CultureInfo.CurrentCulture,
+                    "Точка задания не попадает на грань конструкции «{0}» в радиусе {1:0} мм.",
+                    hostName,
+                    searchRadiusFeet / FeetPerMm)
+                : string.Format(
+                    CultureInfo.CurrentCulture,
+                    "В радиусе {0:0} мм не найдена конструкция «{1}».",
+                    searchRadiusFeet / FeetPerMm,
+                    hostName);
+
+            return null;
+        }
+
+        private static double GetHalfWidth(Element element)
+        {
+            var wall = element as Wall;
+            if (wall == null)
+                return 0;
+
+            try
+            {
+                return Math.Abs(wall.Width) * 0.5;
+            }
+            catch (Exception)
+            {
+                return 0;
+            }
         }
 
         private static void TryAddFaces(
@@ -761,62 +983,6 @@ namespace FskHoleLayoutKR.Services
             return levels
                 .OrderBy(level => Math.Abs(level.Elevation - point.Z))
                 .First();
-        }
-
-        private static Element FindHost(
-            Document document,
-            XYZ point,
-            OpeningHostType hostType,
-            double searchRadiusFeet)
-        {
-            BuiltInCategory category = hostType == OpeningHostType.Floor
-                ? BuiltInCategory.OST_Floors
-                : BuiltInCategory.OST_Walls;
-
-            var contained = new List<HostCandidate>();
-            var nearby = new List<HostCandidate>();
-
-            foreach (Element element in new FilteredElementCollector(document)
-                .OfCategory(category)
-                .WhereElementIsNotElementType())
-            {
-                BoundingBoxXYZ bounds = GetWorldBoundingBox(element);
-                if (bounds == null)
-                    continue;
-
-                double distance = DistanceToBox(point, bounds);
-                var candidate = new HostCandidate
-                {
-                    Element = element,
-                    Distance = distance,
-                    Volume = BoxVolume(bounds)
-                };
-
-                if (distance <= HostContainmentTolerance)
-                    contained.Add(candidate);
-                else if (distance <= searchRadiusFeet)
-                    nearby.Add(candidate);
-            }
-
-            if (contained.Count > 0)
-            {
-                return contained
-                    .OrderBy(candidate => candidate.Volume)
-                    .ThenBy(candidate => candidate.Distance)
-                    .First()
-                    .Element;
-            }
-
-            if (nearby.Count > 0)
-            {
-                return nearby
-                    .OrderBy(candidate => candidate.Distance)
-                    .ThenBy(candidate => candidate.Volume)
-                    .First()
-                    .Element;
-            }
-
-            return null;
         }
 
         private static HashSet<string> CollectProcessedKeys(Document document)
@@ -1384,13 +1550,40 @@ namespace FskHoleLayoutKR.Services
             public bool IsDimensional { get; set; }
         }
 
-        private sealed class HostCandidate
+        private sealed class HostMatch
         {
+            /// <summary>Найденная конструкция-основа.</summary>
             public Element Element { get; set; }
 
-            public double Distance { get; set; }
+            /// <summary>Грань для face-based вставки.</summary>
+            public Reference Reference { get; set; }
 
+            public XYZ FacePoint { get; set; }
+
+            public XYZ Direction { get; set; }
+
+            /// <summary>Расстояние от точки задания до точки на грани.</summary>
+            public double FaceDistance { get; set; }
+
+            /// <summary>Расстояние в плане (для лимита 500 мм).</summary>
+            public double PlanDistance { get; set; }
+
+            /// <summary>Объём габаритной рамки — для выбора самой локальной конструкции.</summary>
             public double Volume { get; set; }
+
+            /// <summary>Точка попала внутрь конструкции, а не просто рядом.</summary>
+            public bool IsContained { get; set; }
+        }
+
+        private sealed class FaceProjection
+        {
+            public Reference Reference { get; set; }
+
+            public XYZ Point { get; set; }
+
+            public XYZ Direction { get; set; }
+
+            public double Distance { get; set; }
         }
     }
 }
