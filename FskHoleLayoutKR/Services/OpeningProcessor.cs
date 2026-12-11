@@ -170,6 +170,7 @@ namespace FskHoleLayoutKR.Services
             {
                 entries.Add(new ProcessingLogEntry
                 {
+                    Section = section,
                     OpeningType = task.TaskSymbol.DisplayName,
                     Status = ProcessingStatus.InvalidParameters,
                     Reason = "Не удалось прочитать экземпляры задания: " + ex.Message
@@ -231,6 +232,7 @@ namespace FskHoleLayoutKR.Services
             if (!string.IsNullOrEmpty(uniqueId) && processedKeys.Contains(key))
             {
                 entry.Status = ProcessingStatus.AlreadyProcessed;
+                entry.Reason = "Отверстие для этого задания уже создано ранее.";
                 return;
             }
 
@@ -273,7 +275,7 @@ namespace FskHoleLayoutKR.Services
             }
 
             string internalError;
-            if (!ValidateInternalTargets(openingSymbol, out internalError))
+            if (!ValidateInternalTargets(activeDoc, openingSymbol, out internalError))
             {
                 entry.Status = ProcessingStatus.InvalidParameters;
                 entry.Reason = internalError;
@@ -304,7 +306,8 @@ namespace FskHoleLayoutKR.Services
                     activeDoc.Regenerate();
                 }
 
-                opening = CreateOpeningInstance(activeDoc, openingSymbol, match, point, level);
+                opening = CreateOpeningInstance(
+                    activeDoc, openingSymbol, match, point, level, rotation);
                 if (opening == null)
                     throw new InvalidOperationException(
                         "Не удалось создать экземпляр выбранного семейства отверстия КР.");
@@ -328,7 +331,10 @@ namespace FskHoleLayoutKR.Services
                     WriteValue(target, write.Source, write.TargetName);
                 }
 
-                ApplyRotation(activeDoc, opening, point, rotation);
+                // Для face-based (work plane based) ориентация уже задана при вставке,
+                // поворот вокруг глобальной Z увёл бы отверстие с плоскости основы.
+                if (!IsWorkPlaneBased(openingSymbol))
+                    ApplyRotation(activeDoc, opening, point, rotation);
                 activeDoc.Regenerate();
                 transaction.Commit();
 
@@ -571,45 +577,65 @@ namespace FskHoleLayoutKR.Services
             return writes.Count > 0;
         }
 
-        private static bool ValidateInternalTargets(FamilySymbol openingSymbol, out string error)
+        private static bool ValidateInternalTargets(
+            Document document,
+            FamilySymbol openingSymbol,
+            out string error)
         {
             error = string.Empty;
 
-            if (FindParameterOnSymbol(openingSymbol, SourceParameterName) == null)
+            foreach (string name in new[] { SourceParameterName, UniqueIdParameterName })
             {
-                error = string.Format(
-                    "В семействе отверстия КР отсутствует параметр «{0}».", SourceParameterName);
-                return false;
-            }
+                Parameter parameter = FindParameterOnSymbol(openingSymbol, name);
+                if (parameter == null)
+                {
+                    // Проектный параметр может существовать только на экземпляре
+                    // (создан в проекте, а не в семействе) — это допустимо.
+                    if (HasProjectParameter(document, name))
+                        continue;
 
-            if (FindParameterOnSymbol(openingSymbol, UniqueIdParameterName) == null)
-            {
-                error = string.Format(
-                    "В семействе отверстия КР отсутствует параметр «{0}».", UniqueIdParameterName);
-                return false;
-            }
+                    error = string.Format(
+                        "В семействе отверстия КР отсутствует параметр «{0}».", name);
+                    return false;
+                }
 
-            Parameter source = FindParameterOnSymbol(openingSymbol, SourceParameterName);
-            Parameter uniqueId = FindParameterOnSymbol(openingSymbol, UniqueIdParameterName);
+                if (parameter.StorageType != StorageType.String)
+                {
+                    error = string.Format(
+                        "Параметр «{0}» должен быть текстовым.", name);
+                    return false;
+                }
 
-            if (source.StorageType != StorageType.String ||
-                uniqueId.StorageType != StorageType.String)
-            {
-                error = string.Format(
-                    "Параметры «{0}» и «{1}» должны быть текстовыми.",
-                    SourceParameterName, UniqueIdParameterName);
-                return false;
-            }
-
-            if (source.IsReadOnly || uniqueId.IsReadOnly)
-            {
-                error = string.Format(
-                    "Параметры «{0}» и «{1}» должны быть доступны для записи.",
-                    SourceParameterName, UniqueIdParameterName);
-                return false;
+                if (parameter.IsReadOnly)
+                {
+                    error = string.Format(
+                        "Параметр «{0}» должен быть доступен для записи.", name);
+                    return false;
+                }
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Проверяет наличие параметра среди проектных параметров документа.
+        /// </summary>
+        private static bool HasProjectParameter(Document document, string name)
+        {
+            if (document == null || string.IsNullOrWhiteSpace(name))
+                return false;
+
+            foreach (Definition definition in document.ParameterBindings)
+            {
+                if (definition != null &&
+                    string.Equals(definition.Name, name,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static FamilyInstance CreateOpeningInstance(
@@ -617,20 +643,65 @@ namespace FskHoleLayoutKR.Services
             FamilySymbol symbol,
             HostMatch match,
             XYZ point,
-            Level level)
+            Level level,
+            double rotation)
         {
-            FamilyPlacementType placement = FamilyPlacementType.Invalid;
-            if (symbol.Family != null)
-                placement = symbol.Family.FamilyPlacementType;
-
-            if (placement == FamilyPlacementType.WorkPlaneBased && match.Reference != null)
+            if (IsWorkPlaneBased(symbol) && match.Reference != null)
             {
+                // Направление задания лежит в плане; для наклонной/вертикальной грани
+                // проецируем его на плоскость грани, чтобы отверстие осталось в основе.
+                XYZ direction = GetFaceDirection(match, rotation);
                 return document.Create.NewFamilyInstance(
-                    match.Reference, match.FacePoint, match.Direction, symbol);
+                    match.Reference, match.FacePoint, direction, symbol);
             }
 
+            // Для host-based семейства точка вставки должна лежать в основе: если точка
+            // задания смещена по высоте (например, ось трубы над плитой), берём проекцию
+            // на грань, иначе экземпляр окажется вне конструкции.
+            XYZ insertionPoint = point;
+            BoundingBoxXYZ hostBounds = GetWorldBoundingBox(match.Element);
+            if (hostBounds != null && !IsInsideBox(hostBounds, point, HostContainmentTolerance))
+                insertionPoint = match.FacePoint;
+
             return document.Create.NewFamilyInstance(
-                point, symbol, match.Element, level, StructuralType.NonStructural);
+                insertionPoint, symbol, match.Element, level, StructuralType.NonStructural);
+        }
+
+        private static bool IsWorkPlaneBased(FamilySymbol symbol)
+        {
+            return symbol != null &&
+                   symbol.Family != null &&
+                   symbol.Family.FamilyPlacementType == FamilyPlacementType.WorkPlaneBased;
+        }
+
+        /// <summary>
+        /// Направление в плоскости грани: направление задания в плане, спроецированное
+        /// на плоскость грани. Если проекция вырождена, используется ось грани.
+        /// </summary>
+        private static XYZ GetFaceDirection(HostMatch match, double rotation)
+        {
+            XYZ desired = new XYZ(Math.Cos(rotation), Math.Sin(rotation), 0);
+            XYZ normal = match.Normal;
+
+            if (normal != null && normal.GetLength() > 1e-9)
+            {
+                XYZ projected = desired - normal * desired.DotProduct(normal);
+                if (projected.GetLength() > 1e-6)
+                    return projected.Normalize();
+            }
+
+            return match.Direction != null &&
+                   match.Direction.GetLength() > 1e-9
+                ? match.Direction.Normalize()
+                : XYZ.BasisX;
+        }
+
+        private static bool IsInsideBox(BoundingBoxXYZ box, XYZ point, double tolerance)
+        {
+            return point != null &&
+                   point.X >= box.Min.X - tolerance && point.X <= box.Max.X + tolerance &&
+                   point.Y >= box.Min.Y - tolerance && point.Y <= box.Max.Y + tolerance &&
+                   point.Z >= box.Min.Z - tolerance && point.Z <= box.Max.Z + tolerance;
         }
 
         /// <summary>
@@ -690,12 +761,21 @@ namespace FskHoleLayoutKR.Services
                     continue;
 
                 XYZ direction = XYZ.BasisX;
+                XYZ normal = null;
                 var planarFace = face as PlanarFace;
-                if (planarFace != null &&
-                    planarFace.XVector != null &&
-                    planarFace.XVector.GetLength() > 1e-9)
+                if (planarFace != null)
                 {
-                    direction = planarFace.XVector;
+                    if (planarFace.XVector != null &&
+                        planarFace.XVector.GetLength() > 1e-9)
+                    {
+                        direction = planarFace.XVector;
+                    }
+
+                    if (planarFace.FaceNormal != null &&
+                        planarFace.FaceNormal.GetLength() > 1e-9)
+                    {
+                        normal = planarFace.FaceNormal.Normalize();
+                    }
                 }
 
                 best = new FaceProjection
@@ -703,6 +783,7 @@ namespace FskHoleLayoutKR.Services
                     Reference = reference,
                     Point = projection.XYZPoint,
                     Direction = direction,
+                    Normal = normal,
                     Distance = distance
                 };
             }
@@ -789,6 +870,7 @@ namespace FskHoleLayoutKR.Services
                 Reference = projection.Reference,
                 FacePoint = projection.Point,
                 Direction = projection.Direction,
+                Normal = projection.Normal,
                 FaceDistance = projection.Distance,
                 PlanDistance = Math.Max(0, axisDistance - halfWidth),
                 Volume = bounds == null ? 0 : BoxVolume(bounds),
@@ -824,6 +906,7 @@ namespace FskHoleLayoutKR.Services
                 Reference = projection.Reference,
                 FacePoint = projection.Point,
                 Direction = projection.Direction,
+                Normal = projection.Normal,
                 FaceDistance = projection.Distance,
                 PlanDistance = 0,
                 Volume = BoxVolume(bounds),
@@ -846,7 +929,8 @@ namespace FskHoleLayoutKR.Services
 
             // Быстрый отсев средствами Revit: в выборку попадают только элементы,
             // габаритная рамка которых пересекает куб «радиус поиска» вокруг точки задания.
-            // Это дешевле, чем считать bbox каждого элемента модели вручную.
+            // Для плит этот фильтр не применяем — по решению поиск идёт только в плане,
+            // и высота точки задания не должна отсекать подходящую плиту.
             double margin = searchRadiusFeet + HostContainmentTolerance;
             var outline = new Outline(
                 new XYZ(point.X - margin, point.Y - margin, point.Z - margin),
@@ -856,10 +940,14 @@ namespace FskHoleLayoutKR.Services
             var nearby = new List<HostMatch>();
             bool anyElement = false;
 
-            foreach (Element element in new FilteredElementCollector(document)
+            FilteredElementCollector collector = new FilteredElementCollector(document)
                 .OfCategory(category)
-                .WhereElementIsNotElementType()
-                .WherePasses(new BoundingBoxIntersectsFilter(outline)))
+                .WhereElementIsNotElementType();
+
+            if (hostType == OpeningHostType.Wall)
+                collector = collector.WherePasses(new BoundingBoxIntersectsFilter(outline));
+
+            foreach (Element element in collector)
             {
                 anyElement = true;
 
@@ -871,7 +959,8 @@ namespace FskHoleLayoutKR.Services
                     continue;
 
                 // Проекция точки на грань не должна «уезжать» дальше лимита поиска.
-                if (match.FaceDistance > searchRadiusFeet)
+                // Для плит расстояние по Z не ограничено: важна только точка в плане.
+                if (hostType == OpeningHostType.Wall && match.FaceDistance > searchRadiusFeet)
                     continue;
 
                 if (match.IsContained)
@@ -1595,6 +1684,9 @@ namespace FskHoleLayoutKR.Services
 
             public XYZ Direction { get; set; }
 
+            /// <summary>Нормаль грани — нужна для ориентации face-based экземпляра.</summary>
+            public XYZ Normal { get; set; }
+
             /// <summary>Расстояние от точки задания до точки на грани.</summary>
             public double FaceDistance { get; set; }
 
@@ -1615,6 +1707,9 @@ namespace FskHoleLayoutKR.Services
             public XYZ Point { get; set; }
 
             public XYZ Direction { get; set; }
+
+            /// <summary>Нормаль плоской грани (null для непараметризованной грани).</summary>
+            public XYZ Normal { get; set; }
 
             public double Distance { get; set; }
         }

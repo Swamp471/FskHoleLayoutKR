@@ -5,7 +5,7 @@
     <Assembly>__ASSEMBLY_PATH__</Assembly>
     <AddInId>df70dd29-5ed7-4db2-9483-228bbe5ad06a</AddInId>
     <FullClassName>FskHoleLayoutKR.App</FullClassName>
-    <VendorId>YOURVENDOR</VendorId>
-    <VendorDescription>Your company</VendorDescription>
+    <VendorId>FSK</VendorId>
+    <VendorDescription>ФСК, отдел КЖ</VendorDescription>
   </AddIn>
 </RevitAddIns>

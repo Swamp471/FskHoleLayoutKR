@@ -28,7 +28,15 @@ namespace FskHoleLayoutKR
                 // Вкладка уже есть, используем её.
             }
 
-            RibbonPanel panel = application.CreateRibbonPanel(TabName, PanelName);
+            RibbonPanel panel = GetOrCreatePanel(application);
+
+            // После перезагрузки аддина в той же сессии Revit панель уже существует,
+            // и повторное добавление кнопки привело бы к дубликату.
+            foreach (RibbonItem item in panel.GetItems())
+            {
+                if (string.Equals(item.Name, ButtonName, System.StringComparison.Ordinal))
+                    return Result.Succeeded;
+            }
 
             var buttonData = new PushButtonData(
                 ButtonName,
@@ -47,6 +55,20 @@ namespace FskHoleLayoutKR
         public Result OnShutdown(UIControlledApplication application)
         {
             return Result.Succeeded;
+        }
+
+        /// <summary>
+        /// Возвращает существующую панель вкладки «КЖ» или создаёт её.
+        /// </summary>
+        private static RibbonPanel GetOrCreatePanel(UIControlledApplication application)
+        {
+            foreach (RibbonPanel panel in application.GetRibbonPanels(TabName))
+            {
+                if (string.Equals(panel.Name, PanelName, System.StringComparison.Ordinal))
+                    return panel;
+            }
+
+            return application.CreateRibbonPanel(TabName, PanelName);
         }
     }
 }

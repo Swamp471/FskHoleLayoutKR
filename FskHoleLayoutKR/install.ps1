@@ -26,8 +26,7 @@ $dependencyNames = @(
     'ClosedXML.dll',
     'DocumentFormat.OpenXml.dll',
     'ExcelNumberFormat.dll',
-    'System.IO.Packaging.dll',
-    'System.IO.FileSystem.Primitives.dll'
+    'System.IO.Packaging.dll'
 )
 
 foreach ($name in $dependencyNames) {
