@@ -686,43 +686,38 @@ namespace FskHoleLayoutKR.Services
             return best;
         }
 
-        private static HostMatch BuildWallMatch(Element element, XYZ point)
+        private static HostMatch BuildWallMatch(Element element, XYZ point, double searchRadiusFeet)
         {
-            BoundingBoxXYZ bounds = GetWorldBoundingBox(element);
-            if (bounds == null)
-                return null;
-
-            FaceProjection projection = FindBestFaceProjection(
-                element, point, OpeningHostType.Wall);
-
-            // Нет грани, в контур которой попадает точка (в том числе выше/ниже стены) —
-            // такая стена не может быть основой.
-            if (projection == null)
-                return null;
-
             var wall = element as Wall;
-            double halfWidth = 0;
-            double axisDistance;
+            if (wall == null)
+                return null;
 
+            double halfWidth = GetHalfWidth(element);
+            double axisDistance = double.MaxValue;
             bool hasAxis = false;
-            double axisDistanceValue = double.MaxValue;
 
-            if (wall != null)
+            Curve axis = null;
+            try
+            {
+                var location = wall.Location as LocationCurve;
+                axis = location == null ? null : location.Curve;
+            }
+            catch (Exception)
+            {
+                axis = null;
+            }
+
+            if (axis != null)
             {
                 try
                 {
-                    var location = wall.Location as LocationCurve;
-                    Curve curve = location == null ? null : location.Curve;
-                    if (curve != null)
+                    // Горизонтальное расстояние до осевой линии — дешёвая проверка в плане.
+                    double baseZ = axis.GetEndPoint(0).Z;
+                    IntersectionResult result = axis.Project(new XYZ(point.X, point.Y, baseZ));
+                    if (result != null)
                     {
-                        double baseZ = curve.GetEndPoint(0).Z;
-                        var flatPoint = new XYZ(point.X, point.Y, baseZ);
-                        IntersectionResult result = curve.Project(flatPoint);
-                        if (result != null)
-                        {
-                            hasAxis = true;
-                            axisDistanceValue = result.Distance;
-                        }
+                        hasAxis = true;
+                        axisDistance = result.Distance;
                     }
                 }
                 catch (Exception)
@@ -731,36 +726,38 @@ namespace FskHoleLayoutKR.Services
                 }
             }
 
-            if (wall != null)
-            {
-                try
-                {
-                    halfWidth = Math.Abs(wall.Width) * 0.5;
-                }
-                catch (Exception)
-                {
-                    halfWidth = 0;
-                }
-            }
-
-            if (hasAxis)
-            {
-                axisDistance = axisDistanceValue;
-            }
-            else
+            if (!hasAxis)
             {
                 // Стены без осевой линии (витражи, in-place) — откат на габаритную рамку.
-                axisDistance = DistanceToBox(point, bounds);
+                BoundingBoxXYZ box = GetWorldBoundingBox(element);
+                if (box == null)
+                    return null;
+
+                axisDistance = DistanceToBox(point, box);
                 halfWidth = 0;
             }
 
-            bool insideThickness =
-                axisDistance <= halfWidth + HostContainmentTolerance;
+            // Отсев до обращения к геометрии: стена дальше радиуса поиска не нужна.
+            if (axisDistance > halfWidth + searchRadiusFeet)
+                return null;
+
+            FaceProjection projection = FindBestFaceProjection(
+                element, point, OpeningHostType.Wall);
+
+            // Нет грани, в контур которой попадает точка (в том числе выше/ниже стены),
+            // либо проекция уходит за радиус — такая стена не может быть основой.
+            if (projection == null || projection.Distance > searchRadiusFeet)
+                return null;
+
+            BoundingBoxXYZ bounds = GetWorldBoundingBox(element);
 
             // Высота: точка должна попадать в пределы стены по Z.
-            bool insideHeight =
-                point.Z >= bounds.Min.Z - HostContainmentTolerance &&
-                point.Z <= bounds.Max.Z + HostContainmentTolerance;
+            bool insideHeight = bounds == null ||
+                (point.Z >= bounds.Min.Z - HostContainmentTolerance &&
+                 point.Z <= bounds.Max.Z + HostContainmentTolerance);
+
+            bool insideThickness =
+                axisDistance <= halfWidth + HostContainmentTolerance;
 
             return new HostMatch
             {
@@ -770,21 +767,32 @@ namespace FskHoleLayoutKR.Services
                 Direction = projection.Direction,
                 FaceDistance = projection.Distance,
                 PlanDistance = Math.Max(0, axisDistance - halfWidth),
-                Volume = BoxVolume(bounds),
+                Volume = bounds == null ? 0 : BoxVolume(bounds),
                 IsContained = insideThickness && insideHeight
             };
         }
 
         private static HostMatch BuildFloorMatch(Element element, XYZ point)
         {
+            BoundingBoxXYZ bounds = GetWorldBoundingBox(element);
+            if (bounds == null)
+                return null;
+
+            // Дешёвый отсев до геометрии: снаружи габаритной рамки контура быть не может.
+            if (point.X < bounds.Min.X - HostContainmentTolerance ||
+                point.X > bounds.Max.X + HostContainmentTolerance ||
+                point.Y < bounds.Min.Y - HostContainmentTolerance ||
+                point.Y > bounds.Max.Y + HostContainmentTolerance)
+            {
+                return null;
+            }
+
             FaceProjection projection = FindBestFaceProjection(
                 element, point, OpeningHostType.Floor);
 
             // Для плиты попадание в контур верхней/нижней грани и есть «точка внутри».
             if (projection == null)
                 return null;
-
-            BoundingBoxXYZ bounds = GetWorldBoundingBox(element);
 
             return new HostMatch
             {
@@ -794,7 +802,7 @@ namespace FskHoleLayoutKR.Services
                 Direction = projection.Direction,
                 FaceDistance = projection.Distance,
                 PlanDistance = 0,
-                Volume = bounds == null ? 0 : BoxVolume(bounds),
+                Volume = BoxVolume(bounds),
                 IsContained = true
             };
         }
@@ -812,26 +820,27 @@ namespace FskHoleLayoutKR.Services
                 ? BuiltInCategory.OST_Floors
                 : BuiltInCategory.OST_Walls;
 
+            // Быстрый отсев средствами Revit: в выборку попадают только элементы,
+            // габаритная рамка которых пересекает куб «радиус поиска» вокруг точки задания.
+            // Это дешевле, чем считать bbox каждого элемента модели вручную.
+            double margin = searchRadiusFeet + HostContainmentTolerance;
+            var outline = new Outline(
+                new XYZ(point.X - margin, point.Y - margin, point.Z - margin),
+                new XYZ(point.X + margin, point.Y + margin, point.Z + margin));
+
             var contained = new List<HostMatch>();
             var nearby = new List<HostMatch>();
             bool anyElement = false;
 
             foreach (Element element in new FilteredElementCollector(document)
                 .OfCategory(category)
-                .WhereElementIsNotElementType())
+                .WhereElementIsNotElementType()
+                .WherePasses(new BoundingBoxIntersectsFilter(outline)))
             {
-                BoundingBoxXYZ bounds = GetWorldBoundingBox(element);
-                if (bounds == null)
-                    continue;
-
-                double margin = HostContainmentTolerance + GetHalfWidth(element);
-                if (DistanceToBox(point, bounds) > searchRadiusFeet + margin)
-                    continue;
-
                 anyElement = true;
 
                 HostMatch match = hostType == OpeningHostType.Wall
-                    ? BuildWallMatch(element, point)
+                    ? BuildWallMatch(element, point, searchRadiusFeet)
                     : BuildFloorMatch(element, point);
 
                 if (match == null)
