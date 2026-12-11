@@ -196,20 +196,20 @@ Id созданного отверстия КР, результат и прич�
 ## Сборка
 
 1. Visual Studio 2017/2019/2022/2026, workload **.NET desktop development**
-   и компонент **.NET Framework 4.7 development tools** (targeting pack 4.7).
+   и компонент **.NET Framework 4.7.2 development tools** (targeting pack 4.7.2).
 2. Откройте `FskHoleLayoutKR.sln`.
 3. Restore NuGet: `Autodesk.Revit.SDK 2019.2.1` и `ClosedXML 0.95.4`.
 4. **Build → Build Solution** (Ctrl+Shift+B).
 
-Проект собирается под **x64** и **.NET Framework 4.7** — Revit 2019 только 64-битный.
+Проект собирается под **x64** и **.NET Framework 4.7.2** — Revit 2019 только 64-битный.
 
-Если targeting pack 4.7 в системе не установлен (есть только 4.7.1/4.7.2/4.8), сборка падает
-с `MSB3644`. Варианты: доустановить компонент в Visual Studio Installer либо собрать
-с референсными сборками из NuGet-пакета `Microsoft.NETFramework.ReferenceAssemblies.net47`:
+Если targeting pack 4.7.2 в системе не установлен, сборка падает с `MSB3644`.
+Варианты: доустановить компонент в Visual Studio Installer либо собрать
+с референсными сборками из NuGet-пакета `Microsoft.NETFramework.ReferenceAssemblies.net472`:
 
 ```powershell
 MSBuild.exe FskHoleLayoutKR.sln /p:Configuration=Debug `
-  /p:TargetFrameworkRootPath="<путь>\Microsoft.NETFramework.ReferenceAssemblies.net47.1.0.3\build\"
+  /p:TargetFrameworkRootPath="<путь>\Microsoft.NETFramework.ReferenceAssemblies.net472.1.0.3\build\"
 ```
 
 ## Тестовые модели
