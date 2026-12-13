@@ -13,7 +13,7 @@ namespace FskHoleLayoutKR.Models
         public string Identifier { get; set; }
 
         /// <summary>
-        /// Наименование раздела задания (ОВ, ВК, ЭОМ, СС) из имени модели.
+        /// Наименование раздела задания (ОВ, ВК, ВНС, ВУ, АУПТ, АПТ, ПТ и подразделы) из имени модели.
         /// </summary>
         public string Section { get; set; }
 

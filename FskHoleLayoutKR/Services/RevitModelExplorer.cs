@@ -12,7 +12,11 @@ namespace FskHoleLayoutKR.Services
     /// </summary>
     public static class RevitModelExplorer
     {
-        private static readonly string[] SectionMarkers = { "ОВ", "ВК", "ЭОМ", "СС" };
+        // Порядок важен: более специфичные маркеры раньше коротких подстрок (АПТ перед ПТ, ОВ-* перед ОВ).
+        private static readonly string[] SectionMarkers =
+        {
+            "АУПТ", "АПТ", "ВНС", "ВК", "ВУ", "ОВ-В", "ОВ-О", "ОВиК", "ОВ", "ПТ"
+        };
 
         /// <summary>
         /// Служебные параметры отверстий КР — не предлагаются для ручного маппинга.

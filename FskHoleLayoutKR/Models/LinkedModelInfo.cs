@@ -12,7 +12,8 @@ namespace FskHoleLayoutKR.Models
         public string Path { get; set; }
 
         /// <summary>
-        /// Раздел, определённый по подстроке в имени файла: ОВ / ВК / ЭОМ / СС.
+        /// Раздел, определённый по подстроке в имени файла:
+        /// ВК, ВНС, АУПТ, АПТ, ПТ, ВУ, ОВ-В, ОВ-О, ОВиК, ОВ.
         /// </summary>
         public string Section { get; set; }
 

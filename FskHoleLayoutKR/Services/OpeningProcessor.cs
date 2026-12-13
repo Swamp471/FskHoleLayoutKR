@@ -21,7 +21,11 @@ namespace FskHoleLayoutKR.Services
         private const double FeetPerMm = 1.0 / 304.8;
         private const double HostContainmentTolerance = 0.01; // ~3 мм
 
-        private static readonly string[] SectionMarkers = { "ОВ", "ВК", "ЭОМ", "СС" };
+        // Порядок важен: более специфичные маркеры раньше коротких подстрок (АПТ перед ПТ, ОВ-* перед ОВ).
+        private static readonly string[] SectionMarkers =
+        {
+            "АУПТ", "АПТ", "ВНС", "ВК", "ВУ", "ОВ-В", "ОВ-О", "ОВиК", "ОВ", "ПТ"
+        };
 
         /// <summary>
         /// Выполняет обработку всех заданий и возвращает журнал.
@@ -878,7 +882,10 @@ namespace FskHoleLayoutKR.Services
             };
         }
 
-        private static HostMatch BuildFloorMatch(Element element, XYZ point)
+        private static HostMatch BuildFloorMatch(
+            Element element,
+            XYZ point,
+            double searchRadiusFeet)
         {
             BoundingBoxXYZ bounds = GetWorldBoundingBox(element);
             if (bounds == null)
@@ -893,11 +900,24 @@ namespace FskHoleLayoutKR.Services
                 return null;
             }
 
+            // Ограничение поиска по оси Z: плита должна быть не дальше радиуса поиска.
+            if (point.Z < bounds.Min.Z - searchRadiusFeet - HostContainmentTolerance ||
+                point.Z > bounds.Max.Z + searchRadiusFeet + HostContainmentTolerance)
+            {
+                return null;
+            }
+
             FaceProjection projection = FindBestFaceProjection(
                 element, point, OpeningHostType.Floor);
 
             // Для плиты попадание в контур верхней/нижней грани и есть «точка внутри».
             if (projection == null)
+                return null;
+
+            // Расстояние именно по оси Z от точки задания до грани плиты не должно
+            // превышать лимит поиска (ТЗ, п. 5 — предварительное ограничение 500 мм).
+            double verticalDistance = Math.Abs(point.Z - projection.Point.Z);
+            if (verticalDistance > searchRadiusFeet)
                 return null;
 
             return new HostMatch
@@ -929,8 +949,7 @@ namespace FskHoleLayoutKR.Services
 
             // Быстрый отсев средствами Revit: в выборку попадают только элементы,
             // габаритная рамка которых пересекает куб «радиус поиска» вокруг точки задания.
-            // Для плит этот фильтр не применяем — по решению поиск идёт только в плане,
-            // и высота точки задания не должна отсекать подходящую плиту.
+            // Для плит куб тоже ограничивает высоту: плита дальше 500 мм по Z не рассматривается.
             double margin = searchRadiusFeet + HostContainmentTolerance;
             var outline = new Outline(
                 new XYZ(point.X - margin, point.Y - margin, point.Z - margin),
@@ -942,10 +961,8 @@ namespace FskHoleLayoutKR.Services
 
             FilteredElementCollector collector = new FilteredElementCollector(document)
                 .OfCategory(category)
-                .WhereElementIsNotElementType();
-
-            if (hostType == OpeningHostType.Wall)
-                collector = collector.WherePasses(new BoundingBoxIntersectsFilter(outline));
+                .WhereElementIsNotElementType()
+                .WherePasses(new BoundingBoxIntersectsFilter(outline));
 
             foreach (Element element in collector)
             {
@@ -953,13 +970,13 @@ namespace FskHoleLayoutKR.Services
 
                 HostMatch match = hostType == OpeningHostType.Wall
                     ? BuildWallMatch(element, point, searchRadiusFeet)
-                    : BuildFloorMatch(element, point);
+                    : BuildFloorMatch(element, point, searchRadiusFeet);
 
                 if (match == null)
                     continue;
 
-                // Проекция точки на грань не должна «уезжать» дальше лимита поиска.
-                // Для плит расстояние по Z не ограничено: важна только точка в плане.
+                // Для стены проекция точки на грань не должна «уезжать» дальше лимита поиска.
+                // У плиты ограничение по Z уже проверено при построении совпадения.
                 if (hostType == OpeningHostType.Wall && match.FaceDistance > searchRadiusFeet)
                     continue;
 
