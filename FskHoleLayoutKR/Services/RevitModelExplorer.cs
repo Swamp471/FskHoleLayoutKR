@@ -211,13 +211,69 @@ namespace FskHoleLayoutKR.Services
             // Только параметры экземпляра: берём с образца размещённого экземпляра
             // выбранного типоразмера и отфильтровываем параметры типа/семейства.
             FamilyInstance sample = FindSampleInstance(symbol);
-            if (sample != null)
-            {
-                IEnumerable<Parameter> instanceParameters = sample.Parameters
-                    .Cast<Parameter>()
-                    .Where(p => p != null && !(p.Element is ElementType) && !(p.Element is Family));
+            Transaction tempTx = null;
 
-                AddParameters(instanceParameters, result, excludeInternal);
+            if (sample == null && CanCreateTemporaryInstance(symbol))
+            {
+                tempTx = new Transaction(symbol.Document, "FSK: чтение параметров экземпляра");
+                try
+                {
+                    tempTx.Start();
+                    if (!symbol.IsActive)
+                        symbol.Activate();
+
+                    sample = TryCreateTemporaryInstance(symbol.Document, symbol);
+                    if (sample == null)
+                    {
+                        tempTx.RollBack();
+                        tempTx.Dispose();
+                        tempTx = null;
+                    }
+                }
+                catch (Exception)
+                {
+                    try
+                    {
+                        if (tempTx.HasStarted() && !tempTx.HasEnded())
+                            tempTx.RollBack();
+                    }
+                    catch (Exception)
+                    {
+                    }
+
+                    if (tempTx != null)
+                        tempTx.Dispose();
+                    tempTx = null;
+                    sample = null;
+                }
+            }
+
+            try
+            {
+                if (sample != null)
+                {
+                    IEnumerable<Parameter> instanceParameters = sample.Parameters
+                        .Cast<Parameter>()
+                        .Where(p => p != null && !(p.Element is ElementType) && !(p.Element is Family));
+
+                    AddParameters(instanceParameters, result, excludeInternal);
+                }
+            }
+            finally
+            {
+                if (tempTx != null)
+                {
+                    try
+                    {
+                        if (tempTx.HasStarted() && !tempTx.HasEnded())
+                            tempTx.RollBack();
+                    }
+                    catch (Exception)
+                    {
+                    }
+
+                    tempTx.Dispose();
+                }
             }
 
             // Проектные параметры экземпляра категории (доступны даже без размещённых экземпляров).
@@ -245,6 +301,80 @@ namespace FskHoleLayoutKR.Services
             {
                 return null;
             }
+        }
+
+        private static bool CanCreateTemporaryInstance(FamilySymbol symbol)
+        {
+            if (symbol == null || symbol.Document == null || symbol.Document.IsReadOnly)
+                return false;
+
+            try
+            {
+                if (symbol.Document.IsLinked)
+                    return false;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        private static FamilyInstance TryCreateTemporaryInstance(Document doc, FamilySymbol symbol)
+        {
+            if (doc == null || symbol == null)
+                return null;
+
+            Level level = new FilteredElementCollector(doc)
+                .OfClass(typeof(Level))
+                .Cast<Level>()
+                .OrderBy(l => l.Elevation)
+                .FirstOrDefault();
+
+            XYZ point = XYZ.Zero;
+            FamilyInstance instance = null;
+
+            try
+            {
+                if (level != null)
+                {
+                    instance = doc.Create.NewFamilyInstance(
+                        point, symbol, level, Autodesk.Revit.DB.Structure.StructuralType.NonStructural);
+                }
+            }
+            catch (Exception)
+            {
+                instance = null;
+            }
+
+            if (instance != null)
+                return instance;
+
+            try
+            {
+                instance = doc.Create.NewFamilyInstance(
+                    point, symbol, Autodesk.Revit.DB.Structure.StructuralType.NonStructural);
+            }
+            catch (Exception)
+            {
+                instance = null;
+            }
+
+            if (instance != null)
+                return instance;
+
+            try
+            {
+                SketchPlane plane = SketchPlane.Create(doc, Plane.CreateByNormalAndOrigin(XYZ.BasisZ, point));
+                instance = doc.Create.NewFamilyInstance(point, symbol, plane, Autodesk.Revit.DB.Structure.StructuralType.NonStructural);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+
+            return instance;
         }
 
         private static void AddInstanceProjectParameters(
