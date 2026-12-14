@@ -245,30 +245,39 @@ namespace FskHoleLayoutKR.Views
 
         private void ConfigureMapping_Click(object sender, RoutedEventArgs e)
         {
-            var element = sender as FrameworkElement;
-            var row = element == null ? null : element.Tag as TransferTaskRow;
-
-            string error;
-            if (!ValidateRow(row, out error))
+            try
             {
-                MessageBox.Show(this, error, "Проверка семейств",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
+                var element = sender as FrameworkElement;
+                var row = element == null ? null : element.Tag as TransferTaskRow;
+
+                string error;
+                if (!ValidateRow(row, out error))
+                {
+                    MessageBox.Show(this, error, "Проверка семейств",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                var window = new MappingWindow(
+                    row,
+                    RevitModelExplorer.GetParameterOptions(row.TaskSymbol),
+                    RevitModelExplorer.GetTargetParameterOptions(row.OpeningSymbol),
+                    ModelName)
+                {
+                    Owner = this
+                };
+
+                if (window.ShowDialog() == true)
+                {
+                    row.Mappings = window.Mappings;
+                    row.IsConfigured = true;
+                }
             }
-
-            var window = new MappingWindow(
-                row,
-                RevitModelExplorer.GetParameterOptions(row.TaskSymbol),
-                RevitModelExplorer.GetTargetParameterOptions(row.OpeningSymbol),
-                ModelName)
+            catch (Exception ex)
             {
-                Owner = this
-            };
-
-            if (window.ShowDialog() == true)
-            {
-                row.Mappings = window.Mappings;
-                row.IsConfigured = true;
+                MessageBox.Show(this,
+                    "Не удалось открыть окно сопоставления параметров:\n\n" + ex,
+                    "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
