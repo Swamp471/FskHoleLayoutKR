@@ -85,17 +85,31 @@ namespace FskHoleLayoutKR.Services
                     documents.Add(linkedDoc);
             }
 
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             foreach (Document document in documents)
             {
                 string sourceModelName = ReferenceEquals(document, activeDoc)
                     ? string.Empty
                     : document.Title;
 
-                foreach (FamilySymbol symbol in new FilteredElementCollector(document)
-                    .OfClass(typeof(FamilySymbol))
-                    .Cast<FamilySymbol>())
+                IEnumerable<FamilyInstance> instances;
+                try
                 {
-                    if (symbol.Category == null ||
+                    instances = new FilteredElementCollector(document)
+                        .OfClass(typeof(FamilyInstance))
+                        .Cast<FamilyInstance>()
+                        .Where(fi => fi.Symbol != null);
+                }
+                catch (Exception)
+                {
+                    continue;
+                }
+
+                foreach (FamilyInstance fi in instances)
+                {
+                    FamilySymbol symbol = fi.Symbol;
+                    if (symbol == null || symbol.Category == null ||
                         symbol.Category.Id.IntegerValue != (int)BuiltInCategory.OST_TelephoneDevices)
                         continue;
 
@@ -105,6 +119,10 @@ namespace FskHoleLayoutKR.Services
                         familyName.StartsWith(RoundTaskFamily, StringComparison.OrdinalIgnoreCase);
 
                     if (!isTaskFamily)
+                        continue;
+
+                    string key = document.Title + "|" + symbol.Id.IntegerValue;
+                    if (!seen.Add(key))
                         continue;
 
                     result.Add(new FamilyOption
