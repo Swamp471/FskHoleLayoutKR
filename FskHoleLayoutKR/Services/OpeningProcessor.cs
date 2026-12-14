@@ -1311,11 +1311,26 @@ namespace FskHoleLayoutKR.Services
 
             var instance = element as FamilyInstance;
             if (instance != null && instance.Symbol != null)
-                return FindParameterOnSymbol(instance.Symbol, name);
+                return FindParameterOnSymbolOrFamily(instance.Symbol, name);
 
             var symbol = element as FamilySymbol;
             if (symbol != null)
-                return FindParameterOnSymbol(symbol, name);
+                return FindParameterOnSymbolOrFamily(symbol, name);
+
+            return null;
+        }
+
+        private static Parameter FindParameterOnSymbolOrFamily(FamilySymbol symbol, string name)
+        {
+            if (symbol == null)
+                return null;
+
+            Parameter parameter = FindParameterInCollection(symbol.Parameters, name);
+            if (parameter != null)
+                return parameter;
+
+            if (symbol.Family != null)
+                return FindParameterInCollection(symbol.Family.Parameters, name);
 
             return null;
         }
@@ -1385,7 +1400,14 @@ namespace FskHoleLayoutKR.Services
 
             try
             {
-                return sample == null ? null : FindParameter(sample, name);
+                if (sample == null)
+                    return null;
+
+                Parameter parameter = sample.LookupParameter(name);
+                if (parameter != null)
+                    return parameter;
+
+                return FindParameterInCollection(sample.Parameters, name);
             }
             finally
             {
