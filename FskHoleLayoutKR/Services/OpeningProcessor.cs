@@ -1330,11 +1330,185 @@ namespace FskHoleLayoutKR.Services
                 return parameter;
 
             if (symbol.Family != null)
-                return FindParameterInCollection(symbol.Family.Parameters, name);
+            {
+                parameter = FindParameterInCollection(symbol.Family.Parameters, name);
+                if (parameter != null)
+                    return parameter;
+            }
 
-            return null;
+            // Параметры экземпляра: берём с размещённого образца или временного экземпляра.
+            return FindParameterOnSampleInstance(symbol, name);
         }
 
+        private static Parameter FindParameterOnSampleInstance(FamilySymbol symbol, string name)
+        {
+            if (symbol == null || symbol.Document == null)
+                return null;
+
+            FamilyInstance sample = FindSampleInstance(symbol);
+            Transaction tempTx = null;
+
+            if (sample == null && CanCreateTemporaryInstance(symbol))
+            {
+                tempTx = new Transaction(symbol.Document, "FSK: чтение параметров экземпляра отверстия");
+                try
+                {
+                    tempTx.Start();
+                    if (!symbol.IsActive)
+                        symbol.Activate();
+
+                    sample = TryCreateTemporaryInstance(symbol.Document, symbol);
+                    if (sample == null)
+                    {
+                        tempTx.RollBack();
+                        tempTx.Dispose();
+                        tempTx = null;
+                    }
+                }
+                catch (Exception)
+                {
+                    try
+                    {
+                        if (tempTx.HasStarted() && !tempTx.HasEnded())
+                            tempTx.RollBack();
+                    }
+                    catch (Exception)
+                    {
+                    }
+
+                    if (tempTx != null)
+                        tempTx.Dispose();
+                    tempTx = null;
+                    sample = null;
+                }
+            }
+
+            try
+            {
+                return sample == null ? null : FindParameter(sample, name);
+            }
+            finally
+            {
+                if (tempTx != null)
+                {
+                    try
+                    {
+                        if (tempTx.HasStarted() && !tempTx.HasEnded())
+                            tempTx.RollBack();
+                    }
+                    catch (Exception)
+                    {
+                    }
+
+                    tempTx.Dispose();
+                }
+            }
+        }
+
+        private static FamilyInstance FindSampleInstance(FamilySymbol symbol)
+        {
+            if (symbol == null || symbol.Document == null)
+                return null;
+
+            try
+            {
+                List<FamilyInstance> instances = new FilteredElementCollector(symbol.Document)
+                    .OfClass(typeof(FamilyInstance))
+                    .Cast<FamilyInstance>()
+                    .Where(fi => fi.Symbol != null)
+                    .ToList();
+
+                FamilyInstance sameSymbol = instances.FirstOrDefault(fi =>
+                    fi.Symbol.Id.IntegerValue == symbol.Id.IntegerValue);
+                if (sameSymbol != null)
+                    return sameSymbol;
+
+                int familyId = symbol.Family != null ? symbol.Family.Id.IntegerValue : -1;
+                if (familyId < 0)
+                    return null;
+
+                return instances.FirstOrDefault(fi =>
+                    fi.Symbol.Family != null && fi.Symbol.Family.Id.IntegerValue == familyId);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static bool CanCreateTemporaryInstance(FamilySymbol symbol)
+        {
+            if (symbol == null || symbol.Document == null || symbol.Document.IsReadOnly)
+                return false;
+
+            try
+            {
+                if (symbol.Document.IsLinked)
+                    return false;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        private static FamilyInstance TryCreateTemporaryInstance(Document doc, FamilySymbol symbol)
+        {
+            if (doc == null || symbol == null)
+                return null;
+
+            Level level = new FilteredElementCollector(doc)
+                .OfClass(typeof(Level))
+                .Cast<Level>()
+                .OrderBy(l => l.Elevation)
+                .FirstOrDefault();
+
+            XYZ point = XYZ.Zero;
+            FamilyInstance instance = null;
+
+            try
+            {
+                if (level != null)
+                {
+                    instance = doc.Create.NewFamilyInstance(
+                        point, symbol, level, Autodesk.Revit.DB.Structure.StructuralType.NonStructural);
+                }
+            }
+            catch (Exception)
+            {
+                instance = null;
+            }
+
+            if (instance != null)
+                return instance;
+
+            try
+            {
+                instance = doc.Create.NewFamilyInstance(
+                    point, symbol, Autodesk.Revit.DB.Structure.StructuralType.NonStructural);
+            }
+            catch (Exception)
+            {
+                instance = null;
+            }
+
+            if (instance != null)
+                return instance;
+
+            try
+            {
+                SketchPlane plane = SketchPlane.Create(doc, Plane.CreateByNormalAndOrigin(XYZ.BasisZ, point));
+                instance = doc.Create.NewFamilyInstance(point, symbol, plane, Autodesk.Revit.DB.Structure.StructuralType.NonStructural);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+
+            return instance;
+        }
         private static Parameter FindParameterInCollection(
             ParameterSet parameters,
             string name)
