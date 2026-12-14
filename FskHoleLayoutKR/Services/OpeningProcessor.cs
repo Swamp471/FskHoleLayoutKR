@@ -473,7 +473,7 @@ namespace FskHoleLayoutKR.Services
             return true;
         }
 
-        private static bool TryBuildWriteOperations(
+                private static bool TryBuildWriteOperations(
             FamilyInstance taskInstance,
             TransferTaskSettings task,
             out List<ParameterWrite> writes,
@@ -496,26 +496,40 @@ namespace FskHoleLayoutKR.Services
 
             foreach (ParameterMappingRow mapping in task.Mappings)
             {
-                if (mapping == null ||
-                    string.IsNullOrWhiteSpace(mapping.SourceParameter) ||
-                    string.IsNullOrWhiteSpace(mapping.TargetParameter))
+                if (mapping == null)
+                    continue;
+
+                bool hasSource = !string.IsNullOrWhiteSpace(mapping.SourceParameter);
+                bool hasTarget = !string.IsNullOrWhiteSpace(mapping.TargetParameter);
+
+                // Пустые строки (необязательные доп. параметры) пропускаем.
+                if (!hasSource && !hasTarget)
+                    continue;
+
+                if (!hasSource || !hasTarget)
                 {
-                    error = "В сопоставлении параметров есть незаполненная строка.";
+                    error = "В сопоставлении параметров есть незаполненная строка. Заполните оба параметра или очистите строку.";
                     return false;
                 }
 
                 Parameter source = FindParameter(taskInstance, mapping.SourceParameter);
                 if (source == null)
                 {
+                    if (!mapping.IsDimensional)
+                        continue;
+
                     error = string.Format(
-                        "В семействе задания отсутствует параметр «{0}».", mapping.SourceParameter);
+                        "В семействе задания отсутствует параметр <{0}>.", mapping.SourceParameter);
                     return false;
                 }
 
                 if (!HasValue(source))
                 {
+                    if (!mapping.IsDimensional)
+                        continue;
+
                     error = string.Format(
-                        "В задании пустое или некорректное значение параметра «{0}».",
+                        "У задания пустое или незафиксированное значение параметра <{0}>.",
                         mapping.SourceParameter);
                     return false;
                 }
@@ -525,7 +539,7 @@ namespace FskHoleLayoutKR.Services
                     Math.Abs(source.AsDouble()) < 1e-9)
                 {
                     error = string.Format(
-                        "Габаритный параметр «{0}» равен нулю.", mapping.SourceParameter);
+                        "Габаритный параметр <{0}> равен нулю.", mapping.SourceParameter);
                     return false;
                 }
 
@@ -535,7 +549,7 @@ namespace FskHoleLayoutKR.Services
                 if (targetPrototype == null)
                 {
                     error = string.Format(
-                        "В семействе отверстия КР отсутствует параметр «{0}».",
+                        "В семействе отверстия КР отсутствует параметр <{0}>.",
                         mapping.TargetParameter);
                     return false;
                 }
@@ -543,7 +557,7 @@ namespace FskHoleLayoutKR.Services
                 if (targetPrototype.IsReadOnly)
                 {
                     error = string.Format(
-                        "Параметр отверстия КР «{0}» доступен только для чтения.",
+                        "Параметр отверстия КР <{0}> доступен только для чтения.",
                         mapping.TargetParameter);
                     return false;
                 }
@@ -556,7 +570,7 @@ namespace FskHoleLayoutKR.Services
                     !ParameterCompatibility.IsCompatible(sourceType, targetType))
                 {
                     error = string.Format(
-                        "Параметры «{0}» → «{1}» несовместимы по типу.",
+                        "Параметры <{0}> → <{1}> несовместимы по типу.",
                         mapping.SourceParameter, mapping.TargetParameter);
                     return false;
                 }
@@ -564,8 +578,8 @@ namespace FskHoleLayoutKR.Services
                 if (!CanWriteStorage(source, targetPrototype))
                 {
                     error = string.Format(
-                        "Значение параметра «{0}» нельзя записать в параметр «{1}». " +
-                        "Типы хранения значений несовместимы.",
+                        "Значение параметра <{0}> нельзя записать в параметр <{1}>. " +
+                        "Типы хранения значения несовместимы.",
                         mapping.SourceParameter, mapping.TargetParameter);
                     return false;
                 }
@@ -578,10 +592,9 @@ namespace FskHoleLayoutKR.Services
                 });
             }
 
-            return writes.Count > 0;
+            return true;
         }
-
-        private static bool ValidateInternalTargets(
+private static bool ValidateInternalTargets(
             Document document,
             FamilySymbol openingSymbol,
             out string error)
