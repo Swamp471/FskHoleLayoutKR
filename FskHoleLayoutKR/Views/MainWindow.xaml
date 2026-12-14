@@ -248,16 +248,16 @@
                     <Border Background="{StaticResource AccentBrush}" CornerRadius="6" Margin="14,0,14,0" Padding="8,7">
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="42" SharedSizeGroup="TaskIndex" />
-                                <ColumnDefinition Width="330" SharedSizeGroup="TaskSource" />
-                                <ColumnDefinition Width="330" SharedSizeGroup="TaskTarget" />
+                                <ColumnDefinition Width="86" SharedSizeGroup="TaskIndex" />
+                                <ColumnDefinition Width="340" SharedSizeGroup="TaskSource" />
+                                <ColumnDefinition Width="340" SharedSizeGroup="TaskTarget" />
                                 <ColumnDefinition Width="125" />
                                 <ColumnDefinition Width="38" />
                                 <ColumnDefinition Width="32" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" FontWeight="SemiBold" Foreground="White" Text="№" />
-                            <TextBlock Grid.Column="1" FontWeight="SemiBold" Foreground="White" Text="Семейство задание ОВиВК" />
-                            <TextBlock Grid.Column="2" FontWeight="SemiBold" Foreground="White" Text="Семейство отверстия КР" />
+                            <TextBlock Grid.Column="1" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Семейство задание ОВиВК" />
+                            <TextBlock Grid.Column="2" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Семейство отверстия КР" />
                             <TextBlock Grid.Column="3" FontWeight="SemiBold" Foreground="White" Text="Параметры" />
                         </Grid>
                     </Border>
@@ -268,9 +268,9 @@
                                 <Border Style="{StaticResource TaskCardBorder}">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="42" SharedSizeGroup="TaskIndex" />
-                                            <ColumnDefinition Width="330" SharedSizeGroup="TaskSource" />
-                                            <ColumnDefinition Width="330" SharedSizeGroup="TaskTarget" />
+                                            <ColumnDefinition Width="86" SharedSizeGroup="TaskIndex" />
+                                            <ColumnDefinition Width="340" SharedSizeGroup="TaskSource" />
+                                            <ColumnDefinition Width="340" SharedSizeGroup="TaskTarget" />
                                             <ColumnDefinition Width="125" />
                                             <ColumnDefinition Width="38" />
                                             <ColumnDefinition Width="32" />

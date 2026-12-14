@@ -27,10 +27,7 @@ namespace FskHoleLayoutKR.Models
         {
             get
             {
-                string result = string.Format("{0}: {1}", FamilyName, SymbolName);
-                return string.IsNullOrEmpty(SourceModelName)
-                    ? result
-                    : string.Format("{0} ({1})", result, SourceModelName);
+                return string.Format("{0}: {1}", FamilyName, SymbolName);
             }
         }
 
