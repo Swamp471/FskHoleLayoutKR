@@ -53,9 +53,6 @@ namespace FskHoleLayoutKR.Views
                 ? string.Empty
                 : "Семейство отверстия КР: " + row.OpeningSymbol.DisplayName;
 
-            EnsureDimensionalParameter(MappingDefaults.Height);
-            EnsureDimensionalParameter(MappingDefaults.Width);
-
             bool restoring = row != null && row.IsConfigured &&
                              row.Mappings != null && row.Mappings.Count > 0;
 
@@ -73,37 +70,23 @@ namespace FskHoleLayoutKR.Views
 
         public List<ParameterMappingRow> Mappings { get; private set; }
 
-        private void EnsureDimensionalParameter(string name)
+        private static ParameterOption FindByName(
+            IEnumerable<ParameterOption> options, string name)
         {
-            if (_sourceOptions.All(p => !string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
-            {
-                _sourceOptions.Add(new ParameterOption
-                {
-                    Name = name,
-                    Type = ParameterType.Invalid,
-                    IsSynthetic = true
-                });
-            }
-
-            var source = _sourceOptions.First(
+            return options.FirstOrDefault(
                 p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
-
-            if (_targetOptions.All(p => !string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
-            {
-                _targetOptions.Add(new ParameterOption
-                {
-                    Name = name,
-                    Type = source.Type,
-                    IsSynthetic = true
-                });
-            }
         }
 
-        private void AddDimensionalRow(string name)
+        private void AddDimensionalRow(string preferredName)
         {
             var row = new ParameterMappingRow(true, "Габариты", _sourceOptions, _targetOptions);
-            row.SourceParameter = name;
-            row.TargetParameter = name;
+
+            ParameterOption source = FindByName(_sourceOptions, preferredName) ?? _sourceOptions.FirstOrDefault();
+            row.SourceParameter = source == null ? null : source.Name;
+
+            var target = FindByName(row.TargetParameters, preferredName) ?? row.TargetParameters.FirstOrDefault();
+            row.TargetParameter = target == null ? null : target.Name;
+
             _dimensionalRows.Add(row);
         }
 

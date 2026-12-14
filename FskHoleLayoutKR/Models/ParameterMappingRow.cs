@@ -47,7 +47,7 @@ namespace FskHoleLayoutKR.Models
 
         public bool IsSourceEditable
         {
-            get { return !IsDimensional; }
+            get { return true; }
         }
 
         public bool CanDelete
