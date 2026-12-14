@@ -212,11 +212,16 @@ namespace FskHoleLayoutKR.Views
 
                 foreach (ParameterMappingRow mapping in row.Mappings)
                 {
-                    if (string.IsNullOrWhiteSpace(mapping.SourceParameter) ||
-                        string.IsNullOrWhiteSpace(mapping.TargetParameter))
+                    bool hasSource = !string.IsNullOrWhiteSpace(mapping.SourceParameter);
+                    bool hasTarget = !string.IsNullOrWhiteSpace(mapping.TargetParameter);
+
+                    if (!hasSource && !hasTarget)
+                        continue;
+
+                    if (!hasSource || !hasTarget)
                     {
                         error = string.Format(
-                            "В задании «{0}» есть строка сопоставления с невыбранными параметрами.",
+                            "В задании <{0}> строка сопоставления заполнена не полностью. Заполните оба параметра или очистите строку.",
                             row.Title);
                         return false;
                     }
