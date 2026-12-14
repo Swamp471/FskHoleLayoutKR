@@ -206,14 +206,120 @@ namespace FskHoleLayoutKR.Services
             if (option == null || option.Symbol == null)
                 return new List<ParameterOption>();
 
-            AddParameters(option.Symbol.Parameters.Cast<Parameter>(), result, excludeInternal);
+            FamilySymbol symbol = option.Symbol;
 
-            if (option.Symbol.Family != null)
-                AddParameters(option.Symbol.Family.Parameters.Cast<Parameter>(), result, excludeInternal);
+            // Только параметры экземпляра: берём с образца размещённого экземпляра
+            // выбранного типоразмера и отфильтровываем параметры типа/семейства.
+            FamilyInstance sample = FindSampleInstance(symbol);
+            if (sample != null)
+            {
+                IEnumerable<Parameter> instanceParameters = sample.Parameters
+                    .Cast<Parameter>()
+                    .Where(p => p != null && !(p.Element is ElementType) && !(p.Element is Family));
+
+                AddParameters(instanceParameters, result, excludeInternal);
+            }
+
+            // Проектные параметры экземпляра категории (доступны даже без размещённых экземпляров).
+            AddInstanceProjectParameters(symbol.Document, symbol.Category, result, excludeInternal);
 
             return result.Values
                 .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+        }
+
+        private static FamilyInstance FindSampleInstance(FamilySymbol symbol)
+        {
+            if (symbol == null || symbol.Document == null)
+                return null;
+
+            try
+            {
+                return new FilteredElementCollector(symbol.Document)
+                    .OfClass(typeof(FamilyInstance))
+                    .Cast<FamilyInstance>()
+                    .FirstOrDefault(fi => fi.Symbol != null &&
+                                          fi.Symbol.Id.IntegerValue == symbol.Id.IntegerValue);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static void AddInstanceProjectParameters(
+            Document doc,
+            Category category,
+            IDictionary<string, ParameterOption> destination,
+            bool excludeInternal)
+        {
+            if (doc == null || category == null)
+                return;
+
+            try
+            {
+                BindingMap map = doc.ParameterBindings;
+                DefinitionBindingMapIterator it = map.ForwardIterator();
+                it.Reset();
+
+                while (it.MoveNext())
+                {
+                    Definition definition = it.Key;
+                    if (definition == null)
+                        continue;
+
+                    string name = definition.Name;
+                    if (string.IsNullOrWhiteSpace(name))
+                        continue;
+
+                    if (excludeInternal && InternalParameterNames.Contains(name))
+                        continue;
+
+                    if (destination.ContainsKey(name))
+                        continue;
+
+                    InstanceBinding binding = it.Current as InstanceBinding;
+                    if (binding == null || !BindingMatchesCategory(binding, category))
+                        continue;
+
+                    ParameterType type = ParameterType.Invalid;
+                    try
+                    {
+                        type = definition.ParameterType;
+                    }
+                    catch (Exception)
+                    {
+                        type = ParameterType.Invalid;
+                    }
+
+                    destination.Add(name, new ParameterOption { Name = name, Type = type });
+                }
+            }
+            catch (Exception)
+            {
+                // Не блокируем список параметров из-за проблем чтения привязок проекта.
+            }
+        }
+
+        private static bool BindingMatchesCategory(ElementBinding binding, Category category)
+        {
+            if (binding == null || binding.Categories == null || category == null)
+                return false;
+
+            try
+            {
+                foreach (Category bound in binding.Categories)
+                {
+                    if (bound != null && bound.Id.IntegerValue == category.Id.IntegerValue)
+                        return true;
+                }
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+
+            return false;
         }
 
         private static void AddParameters(
