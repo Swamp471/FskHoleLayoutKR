@@ -190,40 +190,63 @@ namespace FskHoleLayoutKR.Views
         {
             error = string.Empty;
 
-            foreach (ParameterMappingRow row in _dimensionalRows.Concat(_otherRows))
+            foreach (ParameterMappingRow row in _dimensionalRows)
             {
                 if (string.IsNullOrWhiteSpace(row.SourceParameter) ||
                     string.IsNullOrWhiteSpace(row.TargetParameter))
                 {
-                    string label = row.IsDimensional ? "габаритных параметров" : "остальных параметров";
-                    error = string.Format("В строке {0} не выбраны оба параметра.", label);
+                    error = "В строке \"Габаритные параметры\" не выбран один из параметров.";
                     return false;
                 }
 
-                var source = _sourceOptions.FirstOrDefault(
-                    p => string.Equals(p.Name, row.SourceParameter, StringComparison.OrdinalIgnoreCase));
-                var target = _targetOptions.FirstOrDefault(
-                    p => string.Equals(p.Name, row.TargetParameter, StringComparison.OrdinalIgnoreCase));
-
-                if (source == null || target == null ||
-                    !ParameterCompatibility.IsCompatible(source.Type, target.Type))
+                if (!AreCompatible(row))
                 {
                     error = string.Format(
-                        "Параметры «{0}» → «{1}» несовместимы по типу.",
+                        "Параметры <{0}> → <{1}> несовместимы по типу.",
                         row.SourceParameter, row.TargetParameter);
                     return false;
                 }
             }
 
-            if (_otherRows.Count == 0)
+            foreach (ParameterMappingRow row in _otherRows)
             {
-                error = "Добавьте хотя бы одну строку сопоставления остальных параметров.";
-                return false;
+                bool hasSource = !string.IsNullOrWhiteSpace(row.SourceParameter);
+                bool hasTarget = !string.IsNullOrWhiteSpace(row.TargetParameter);
+
+                if (!hasSource && !hasTarget)
+                    continue;
+
+                if (!hasSource || !hasTarget)
+                {
+                    error = "В строке \"Остальные параметры\" заполнен только один параметр. Заполните оба или очистите строку.";
+                    return false;
+                }
+
+                if (!AreCompatible(row))
+                {
+                    error = string.Format(
+                        "Параметры <{0}> → <{1}> несовместимы по типу.",
+                        row.SourceParameter, row.TargetParameter);
+                    return false;
+                }
             }
 
             return true;
         }
 
+        private static bool AreCompatible(ParameterMappingRow row)
+        {
+            if (row == null)
+                return false;
+
+            ParameterOption source = row.SourceParameters.FirstOrDefault(
+                p => string.Equals(p.Name, row.SourceParameter, StringComparison.OrdinalIgnoreCase));
+            ParameterOption target = row.TargetParameters.FirstOrDefault(
+                p => string.Equals(p.Name, row.TargetParameter, StringComparison.OrdinalIgnoreCase));
+
+            return source != null && target != null &&
+                   ParameterCompatibility.IsCompatible(source.Type, target.Type);
+        }
         private void OkButton_Click(object sender, RoutedEventArgs e)
         {
             string error;
