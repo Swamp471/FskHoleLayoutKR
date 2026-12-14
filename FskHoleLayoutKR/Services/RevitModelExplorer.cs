@@ -208,8 +208,11 @@ namespace FskHoleLayoutKR.Services
 
             FamilySymbol symbol = option.Symbol;
 
-            // Только параметры экземпляра: берём с образца размещённого экземпляра
-            // выбранного типоразмера и отфильтровываем параметры типа/семейства.
+            // Параметры типоразмера.
+            AddParameters(symbol.Parameters.Cast<Parameter>(), result, excludeInternal);
+
+            // Параметры экземпляра: берём с физически размещённого экземпляра.
+            // Для связанной модели временный экземпляр не создаём — ищем существующий.
             FamilyInstance sample = FindSampleInstance(symbol);
             Transaction tempTx = null;
 
@@ -276,8 +279,8 @@ namespace FskHoleLayoutKR.Services
                 }
             }
 
-            // Проектные параметры экземпляра категории (доступны даже без размещённых экземпляров).
-            AddInstanceProjectParameters(symbol.Document, symbol.Category, result, excludeInternal);
+            // Проектные параметры категории (экземпляра и типа).
+            AddProjectParameters(symbol.Document, symbol.Category, result, excludeInternal);
 
             return result.Values
                 .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
@@ -291,11 +294,25 @@ namespace FskHoleLayoutKR.Services
 
             try
             {
-                return new FilteredElementCollector(symbol.Document)
+                List<FamilyInstance> instances = new FilteredElementCollector(symbol.Document)
                     .OfClass(typeof(FamilyInstance))
                     .Cast<FamilyInstance>()
-                    .FirstOrDefault(fi => fi.Symbol != null &&
-                                          fi.Symbol.Id.IntegerValue == symbol.Id.IntegerValue);
+                    .Where(fi => fi.Symbol != null)
+                    .ToList();
+
+                FamilyInstance sameSymbol = instances.FirstOrDefault(fi =>
+                    fi.Symbol.Id.IntegerValue == symbol.Id.IntegerValue);
+                if (sameSymbol != null)
+                    return sameSymbol;
+
+                int familyId = symbol.Family != null ? symbol.Family.Id.IntegerValue : -1;
+                if (familyId < 0)
+                    return null;
+
+                // Для связанных моделей (и как fallback) берём любой физически размещённый
+                // экземпляр того же семейства — параметры экземпляра у типоразмеров одного семейства одинаковые.
+                return instances.FirstOrDefault(fi =>
+                    fi.Symbol.Family != null && fi.Symbol.Family.Id.IntegerValue == familyId);
             }
             catch (Exception)
             {
@@ -377,7 +394,7 @@ namespace FskHoleLayoutKR.Services
             return instance;
         }
 
-        private static void AddInstanceProjectParameters(
+        private static void AddProjectParameters(
             Document doc,
             Category category,
             IDictionary<string, ParameterOption> destination,
@@ -408,7 +425,7 @@ namespace FskHoleLayoutKR.Services
                     if (destination.ContainsKey(name))
                         continue;
 
-                    InstanceBinding binding = it.Current as InstanceBinding;
+                    ElementBinding binding = it.Current as ElementBinding;
                     if (binding == null || !BindingMatchesCategory(binding, category))
                         continue;
 
