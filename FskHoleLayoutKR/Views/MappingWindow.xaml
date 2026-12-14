@@ -343,6 +343,13 @@
                                                     Tag="{Binding}"
                                                     Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibility}}"
                                                     Click="RemoveOtherRow_Click" />
+                                            <Button Grid.Column="2"
+                                                    Style="{StaticResource DeleteRowButton}"
+                                                    Content="&#x21BA;"
+                                                    Tag="{Binding}"
+                                                    ToolTip="Очистить"
+                                                    Visibility="{Binding CanClear, Converter={StaticResource BoolToVisibility}}"
+                                                    Click="ClearOtherRow_Click" />
                                         </Grid>
                                     </Border>
                                 </DataTemplate>

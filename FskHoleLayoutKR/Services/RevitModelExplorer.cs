@@ -69,7 +69,7 @@ namespace FskHoleLayoutKR.Services
         public static List<FamilyOption> GetTaskSymbols(Document activeDoc, IEnumerable<LinkedModelInfo> links)
         {
             var result = new List<FamilyOption>();
-            var documents = new List<Document> { activeDoc };
+            var documents = new List<Document>();
 
             foreach (LinkedModelInfo link in links ?? Enumerable.Empty<LinkedModelInfo>())
             {
@@ -146,27 +146,26 @@ namespace FskHoleLayoutKR.Services
         /// Ограничивает список заданий выбранной связанной моделью ИОС.
         /// Если из этой модели ничего не найдено — возвращает полный список.
         /// </summary>
-        public static List<FamilyOption> FilterTaskSymbols(
+                public static List<FamilyOption> FilterTaskSymbols(
             IEnumerable<FamilyOption> symbols,
             LinkedModelInfo link)
         {
             var all = (symbols ?? Enumerable.Empty<FamilyOption>()).ToList();
 
             if (link == null)
-                return SortSymbols(all);
+                return new List<FamilyOption>();
 
             string fileName = string.IsNullOrEmpty(link.Path)
                 ? string.Empty
                 : Path.GetFileNameWithoutExtension(link.Path);
 
             var filtered = all.Where(x =>
-                string.IsNullOrEmpty(x.SourceModelName) ||
                 string.Equals(x.SourceModelName, link.Name, StringComparison.OrdinalIgnoreCase) ||
                 (!string.IsNullOrEmpty(fileName) &&
                  string.Equals(x.SourceModelName, fileName, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
 
-            return SortSymbols(filtered.Count > 0 ? filtered : all);
+            return SortSymbols(filtered);
         }
 
         public static List<FamilyOption> GetOpeningSymbols(Document activeDoc)

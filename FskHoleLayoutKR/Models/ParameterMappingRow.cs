@@ -19,6 +19,7 @@ namespace FskHoleLayoutKR.Models
         private string _sourceParameter;
         private string _targetParameter;
         private bool _canDelete;
+        private bool _canClear;
 
         public ParameterMappingRow(
             bool isDimensional,
@@ -58,6 +59,17 @@ namespace FskHoleLayoutKR.Models
                 if (_canDelete == value) return;
                 _canDelete = value;
                 OnPropertyChanged("CanDelete");
+            }
+        }
+
+        public bool CanClear
+        {
+            get { return _canClear; }
+            set
+            {
+                if (_canClear == value) return;
+                _canClear = value;
+                OnPropertyChanged("CanClear");
             }
         }
 

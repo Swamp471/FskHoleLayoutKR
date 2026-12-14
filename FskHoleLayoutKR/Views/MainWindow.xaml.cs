@@ -54,16 +54,15 @@ namespace FskHoleLayoutKR.Views
                 : linkedModels.ToList();
 
             LinkedModelCombo.ItemsSource = models;
-
-            RefreshTaskSymbols();
+            LinkedModelCombo.SelectionChanged += LinkedModelCombo_SelectionChanged;
 
             if (models.Count > 0)
                 LinkedModelCombo.SelectedIndex = 0;
+            else
+                RefreshTaskSymbols();
 
             // По умолчанию одна строка соответствия семейств.
             AddTaskRow();
-
-            LinkedModelCombo.SelectionChanged += LinkedModelCombo_SelectionChanged;
         }
 
         public bool TryGetSettings(out ProcessingSettings settings)

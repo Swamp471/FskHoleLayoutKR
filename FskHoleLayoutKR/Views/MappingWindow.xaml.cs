@@ -109,7 +109,21 @@ namespace FskHoleLayoutKR.Views
         private void RefreshOtherRowDeletability()
         {
             for (int i = 0; i < _otherRows.Count; i++)
+            {
                 _otherRows[i].CanDelete = i > 0;
+                _otherRows[i].CanClear = i == 0;
+            }
+        }
+
+        private void ClearOtherRow_Click(object sender, RoutedEventArgs e)
+        {
+            var button = sender as FrameworkElement;
+            var row = button == null ? null : button.Tag as ParameterMappingRow;
+            if (row == null)
+                return;
+
+            row.SourceParameter = null;
+            row.TargetParameter = null;
         }
 
         private void RestoreMappings(IEnumerable<ParameterMappingRow> saved)
