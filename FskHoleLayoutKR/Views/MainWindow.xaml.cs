@@ -248,7 +248,9 @@ namespace FskHoleLayoutKR.Views
             try
             {
                 var element = sender as FrameworkElement;
-                var row = element == null ? null : element.Tag as TransferTaskRow;
+                var row = element == null
+                    ? null
+                    : (element.Tag as TransferTaskRow ?? element.DataContext as TransferTaskRow);
 
                 string error;
                 if (!ValidateRow(row, out error))
