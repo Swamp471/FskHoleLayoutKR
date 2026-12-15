@@ -304,11 +304,14 @@ namespace FskHoleLayoutKR.Services
             }
 
             string matchError;
-            HostMatch match = FindHost(activeDoc, point, hostType, searchRadiusFeet, out matchError);
+            string hostDetails;
+            HostMatch match = FindHost(activeDoc, point, hostType, searchRadiusFeet, out matchError, out hostDetails);
             if (match == null)
             {
                 entry.Status = ProcessingStatus.HostNotFound;
                 entry.Reason = matchError;
+                if (!string.IsNullOrWhiteSpace(hostDetails))
+                    notes.Add(hostDetails);
                 return;
             }
 
@@ -997,9 +1000,11 @@ namespace FskHoleLayoutKR.Services
             XYZ point,
             OpeningHostType hostType,
             double searchRadiusFeet,
-            out string reason)
+            out string reason,
+            out string details)
         {
             reason = string.Empty;
+            details = string.Empty;
 
             BuiltInCategory category = hostType == OpeningHostType.Floor
                 ? BuiltInCategory.OST_Floors
@@ -1077,7 +1082,91 @@ namespace FskHoleLayoutKR.Services
                     searchRadiusFeet / FeetPerMm,
                     hostName);
 
+            details = BuildHostNotFoundDetails(document, hostType, point);
             return null;
+        }
+
+        /// <summary>
+        /// Диагностика для отчёта: координаты точки задания в активной модели
+        /// и фактическое расстояние до ближайшей конструкции нужной категории.
+        /// Помогает отличить ограничение радиуса 500 мм от ошибки координат/связи.
+        /// </summary>
+        private static string BuildHostNotFoundDetails(
+            Document document,
+            OpeningHostType hostType,
+            XYZ point)
+        {
+            string hostName = hostType == OpeningHostType.Floor ? "плита" : "стена";
+            BuiltInCategory category = hostType == OpeningHostType.Floor
+                ? BuiltInCategory.OST_Floors
+                : BuiltInCategory.OST_Walls;
+
+            string pointText = string.Format(
+                CultureInfo.CurrentCulture,
+                "Точка задания в активной модели: X={0:0} мм, Y={1:0} мм, Z={2:0} мм.",
+                point.X / FeetPerMm,
+                point.Y / FeetPerMm,
+                point.Z / FeetPerMm);
+
+            double[] marginsMm = { 1000, 5000, 10000, 25000, 50000, 100000 };
+            foreach (double marginMm in marginsMm)
+            {
+                double margin = marginMm * FeetPerMm;
+                var outline = new Outline(
+                    new XYZ(point.X - margin, point.Y - margin, point.Z - margin),
+                    new XYZ(point.X + margin, point.Y + margin, point.Z + margin));
+
+                Element nearest = null;
+                double nearestDistance = double.MaxValue;
+
+                try
+                {
+                    FilteredElementCollector collector = new FilteredElementCollector(document)
+                        .OfCategory(category)
+                        .WhereElementIsNotElementType()
+                        .WherePasses(new BoundingBoxIntersectsFilter(outline));
+
+                    foreach (Element element in collector)
+                    {
+                        BoundingBoxXYZ bounds = GetWorldBoundingBox(element);
+                        if (bounds == null)
+                            continue;
+
+                        double distance = DistanceToBox(point, bounds);
+                        if (distance < nearestDistance)
+                        {
+                            nearestDistance = distance;
+                            nearest = element;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    return pointText;
+                }
+
+                if (nearest != null)
+                {
+                    string nearestText = nearestDistance <= HostContainmentTolerance
+                        ? string.Format(
+                            CultureInfo.CurrentCulture,
+                            "Точка попадает в габаритную рамку ближайшей конструкции «{0}» (Id {1}), но грань не подошла.",
+                            hostName, nearest.Id.IntegerValue)
+                        : string.Format(
+                            CultureInfo.CurrentCulture,
+                            "Ближайшая конструкция «{0}» в активной модели — {1:0.0} м (Id {2}).",
+                            hostName,
+                            nearestDistance / FeetPerMm / 1000.0,
+                            nearest.Id.IntegerValue);
+
+                    return pointText + " " + nearestText;
+                }
+            }
+
+            return pointText + " " + string.Format(
+                CultureInfo.CurrentCulture,
+                "Конструкций «{0}» в радиусе 100 м от точки не найдено.",
+                hostName);
         }
 
         private static double GetHalfWidth(Element element)
@@ -1229,19 +1318,35 @@ namespace FskHoleLayoutKR.Services
                           x.Name, link.Name, StringComparison.OrdinalIgnoreCase));
             }
 
+            // Если в модели несколько экземпляров одной и той же связи с разными
+            // преобразованиями, берём именно ту, что выбрана в форме.
+            if (byInfo != null && IsLinkDocument(byInfo, taskDocument))
+                return byInfo;
+
             if (taskDocument != null && !ReferenceEquals(taskDocument, activeDoc))
             {
-                RevitLinkInstance byDocument = links.FirstOrDefault(x =>
-                {
-                    Document linked = x.GetLinkDocument();
-                    return linked != null && ReferenceEquals(linked, taskDocument);
-                });
+                RevitLinkInstance byDocument = links.FirstOrDefault(x => IsLinkDocument(x, taskDocument));
 
                 if (byDocument != null)
                     return byDocument;
             }
 
             return byInfo;
+        }
+
+        private static bool IsLinkDocument(RevitLinkInstance link, Document document)
+        {
+            if (link == null || document == null)
+                return false;
+
+            try
+            {
+                return ReferenceEquals(link.GetLinkDocument(), document);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         private static string GetSourceModelName(
