@@ -57,7 +57,7 @@
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center">
                 <TextBlock Style="{StaticResource HeaderModelLabel}" Text="Модель: " />
-                <TextBlock MaxWidth="460"
+                <TextBlock MaxWidth="640"
                            Style="{StaticResource HeaderModelValue}"
                            Text="{Binding ModelName, ElementName=Root}" />
             </StackPanel>

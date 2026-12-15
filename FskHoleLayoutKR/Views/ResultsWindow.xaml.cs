@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -14,11 +15,14 @@ namespace FskHoleLayoutKR.Views
     {
         private readonly ObservableCollection<ProcessingLogEntry> _entries;
 
-        public ResultsWindow(IEnumerable<ProcessingLogEntry> entries, string modelName = null)
+        public ResultsWindow(
+            IEnumerable<ProcessingLogEntry> entries,
+            string modelName = null,
+            string linkedModelName = null)
         {
             InitializeComponent();
 
-            HeaderBar.ModelName = string.IsNullOrWhiteSpace(modelName) ? "—" : modelName;
+            HeaderBar.ModelName = FormatModelNames(modelName, linkedModelName);
 
             _entries = new ObservableCollection<ProcessingLogEntry>(entries ?? new ProcessingLogEntry[0]);
             LogGrid.ItemsSource = _entries;
@@ -55,6 +59,35 @@ namespace FskHoleLayoutKR.Views
                 Width = 1480;
                 MinWidth = 1180;
             }
+        }
+
+        private static string FormatModelNames(string modelName, string linkedModelName)
+        {
+            string active = StripExtension(modelName);
+            string linked = StripExtension(linkedModelName);
+
+            if (string.IsNullOrEmpty(active))
+                return string.IsNullOrEmpty(linked) ? "—" : linked;
+
+            if (string.IsNullOrEmpty(linked))
+                return active;
+
+            return active + " — " + linked;
+        }
+
+        private static string StripExtension(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                return string.Empty;
+
+            string trimmed = name.Trim();
+
+            // Убираем только расширение .rvt в конце строки, не затрагивая точки
+            // в имени (например, «Ив-7.3_ВК_02-Кр_С01»).
+            if (trimmed.EndsWith(".rvt", StringComparison.OrdinalIgnoreCase))
+                return trimmed.Substring(0, trimmed.Length - 4);
+
+            return trimmed;
         }
 
         private void ExportButton_Click(object sender, RoutedEventArgs e)

@@ -74,7 +74,10 @@ namespace FskHoleLayoutKR.Commands
                 return Result.Succeeded;
             }
 
-            var resultsWindow = new ResultsWindow(log, doc.Title);
+            string linkedModelName = settings.SelectedLinkedModel == null
+                ? null
+                : settings.SelectedLinkedModel.Name;
+            var resultsWindow = new ResultsWindow(log, doc.Title, linkedModelName);
             var resultsHelper = new WindowInteropHelper(resultsWindow)
             {
                 Owner = commandData.Application.MainWindowHandle
