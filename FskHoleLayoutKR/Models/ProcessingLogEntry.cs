@@ -29,6 +29,12 @@ namespace FskHoleLayoutKR.Models
         public string Reason { get; set; }
 
         /// <summary>
+        /// Примечания к созданному отверстию: какие необязательные параметры
+        /// не удалось записать. Выводятся в отдельном столбце журнала.
+        /// </summary>
+        public string Notes { get; set; }
+
+        /// <summary>
         /// Причина выводится только для неуспешных строк.
         /// </summary>
         public string ReasonText

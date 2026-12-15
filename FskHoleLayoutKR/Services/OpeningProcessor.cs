@@ -229,6 +229,31 @@ namespace FskHoleLayoutKR.Services
             HashSet<string> processedKeys,
             ProcessingLogEntry entry)
         {
+            var notes = new List<string>();
+            try
+            {
+                ProcessInstanceCore(
+                    activeDoc, taskInstance, task, transform, sourceModelName,
+                    section, searchRadiusFeet, processedKeys, entry, notes);
+            }
+            finally
+            {
+                entry.Notes = string.Join("; ", notes);
+            }
+        }
+
+        private static void ProcessInstanceCore(
+            Document activeDoc,
+            FamilyInstance taskInstance,
+            TransferTaskSettings task,
+            Transform transform,
+            string sourceModelName,
+            string section,
+            double searchRadiusFeet,
+            HashSet<string> processedKeys,
+            ProcessingLogEntry entry,
+            List<string> notes)
+        {
             string uniqueId = taskInstance.UniqueId ?? string.Empty;
             string key = MakeKey(sourceModelName, uniqueId);
 
@@ -260,7 +285,7 @@ namespace FskHoleLayoutKR.Services
 
             List<ParameterWrite> writes;
             string mappingError;
-            if (!TryBuildWriteOperations(taskInstance, task, out writes, out mappingError))
+            if (!TryBuildWriteOperations(taskInstance, task, notes, out writes, out mappingError))
             {
                 entry.Status = ProcessingStatus.InvalidParameters;
                 entry.Reason = mappingError;
@@ -275,14 +300,6 @@ namespace FskHoleLayoutKR.Services
             {
                 entry.Status = ProcessingStatus.InvalidParameters;
                 entry.Reason = "Не выбрано семейство отверстия КР.";
-                return;
-            }
-
-            string internalError;
-            if (!ValidateInternalTargets(activeDoc, openingSymbol, out internalError))
-            {
-                entry.Status = ProcessingStatus.InvalidParameters;
-                entry.Reason = internalError;
                 return;
             }
 
@@ -316,29 +333,80 @@ namespace FskHoleLayoutKR.Services
                     throw new InvalidOperationException(
                         "Не удалось создать экземпляр выбранного семейства отверстия КР.");
 
-                SetInternalText(opening, SourceParameterName, sourceModelName);
-                SetInternalText(opening, UniqueIdParameterName, uniqueId);
+                // Служебные параметры не блокируют создание отверстия:
+                // если параметра нет или он недоступен, пишем примечание в журнал.
+                bool sourceWritten = TrySetInternalText(
+                    opening, SourceParameterName, sourceModelName, notes);
+                bool idWritten = TrySetInternalText(
+                    opening, UniqueIdParameterName, uniqueId, notes);
+
+                if (!sourceWritten || !idWritten)
+                {
+                    notes.Add("Отверстие не помечено служебными параметрами — " +
+                              "при повторном запуске для этого задания будет создано новое отверстие.");
+                }
 
                 Parameter comment = FindCommentParameter(opening);
-                if (comment != null && !string.IsNullOrEmpty(section))
-                    SetText(comment, section, CommentParameterName);
+                if (!string.IsNullOrEmpty(section))
+                {
+                    if (comment == null)
+                    {
+                        notes.Add("Параметр «Комментарий» не найден — раздел не записан.");
+                    }
+                    else
+                    {
+                        TrySetText(comment, section, CommentParameterName, notes);
+                    }
+                }
 
                 foreach (ParameterWrite write in writes)
                 {
                     Parameter target = FindParameter(opening, write.TargetName);
 
                     // Необязательное сопоставление не должно откатывать создание отверстия.
-                    if (target == null || target.IsReadOnly)
+                    if (target == null)
                     {
                         if (!write.IsDimensional)
+                        {
+                            notes.Add(string.Format(
+                                "Параметр отверстия «{0}» не найден у созданного экземпляра — " +
+                                "значение не записано.",
+                                write.TargetName));
                             continue;
+                        }
 
                         throw new InvalidOperationException(string.Format(
-                            "У созданного отверстия не найден доступный для записи параметр «{0}».",
-                            write.TargetName));
+                            "У созданного отверстия не найден параметр «{0}».", write.TargetName));
                     }
 
-                    WriteValue(target, write.Source, write.TargetName);
+                    if (target.IsReadOnly)
+                    {
+                        if (!write.IsDimensional)
+                        {
+                            notes.Add(string.Format(
+                                "Параметр отверстия «{0}» доступен только для чтения — " +
+                                "значение не записано.",
+                                write.TargetName));
+                            continue;
+                        }
+
+                        throw new InvalidOperationException(string.Format(
+                            "Параметр отверстия «{0}» доступен только для чтения.", write.TargetName));
+                    }
+
+                    try
+                    {
+                        WriteValue(target, write.Source, write.TargetName);
+                    }
+                    catch (Exception ex)
+                    {
+                        if (write.IsDimensional)
+                            throw;
+
+                        notes.Add(string.Format(
+                            "Не удалось записать значение в параметр «{0}»: {1}",
+                            write.TargetName, ex.Message));
+                    }
                 }
 
                 // Для face-based (work plane based) ориентация уже задана при вставке,
@@ -479,9 +547,10 @@ namespace FskHoleLayoutKR.Services
             return true;
         }
 
-                private static bool TryBuildWriteOperations(
+        private static bool TryBuildWriteOperations(
             FamilyInstance taskInstance,
             TransferTaskSettings task,
+            List<string> notes,
             out List<ParameterWrite> writes,
             out string error)
         {
@@ -504,11 +573,19 @@ namespace FskHoleLayoutKR.Services
                 if (MappingValidation.IsEmpty(mapping))
                     continue;
 
+                string pair = string.Format("«{0} → {1}»",
+                    mapping.SourceParameter, mapping.TargetParameter);
+
                 Parameter source = FindParameter(taskInstance, mapping.SourceParameter);
                 if (source == null)
                 {
                     if (!mapping.IsDimensional)
+                    {
+                        notes.Add(string.Format(
+                            "Параметр задания «{0}» отсутствует — сопоставление {1} пропущено.",
+                            mapping.SourceParameter, pair));
                         continue;
+                    }
 
                     error = string.Format(
                         "В семействе задания отсутствует параметр <{0}>.", mapping.SourceParameter);
@@ -518,7 +595,12 @@ namespace FskHoleLayoutKR.Services
                 if (!HasValue(source))
                 {
                     if (!mapping.IsDimensional)
+                    {
+                        notes.Add(string.Format(
+                            "У задания пустое значение параметра «{0}» — сопоставление {1} пропущено.",
+                            mapping.SourceParameter, pair));
                         continue;
+                    }
 
                     error = string.Format(
                         "У задания пустое или незафиксированное значение параметра <{0}>.",
@@ -541,7 +623,12 @@ namespace FskHoleLayoutKR.Services
                 if (targetPrototype == null)
                 {
                     if (!mapping.IsDimensional)
+                    {
+                        notes.Add(string.Format(
+                            "Параметр отверстия «{0}» отсутствует — сопоставление {1} пропущено.",
+                            mapping.TargetParameter, pair));
                         continue;
+                    }
 
                     error = string.Format(
                         "В семействе отверстия КР отсутствует параметр <{0}>.",
@@ -552,7 +639,12 @@ namespace FskHoleLayoutKR.Services
                 if (targetPrototype.IsReadOnly)
                 {
                     if (!mapping.IsDimensional)
+                    {
+                        notes.Add(string.Format(
+                            "Параметр отверстия «{0}» доступен только для чтения — сопоставление {1} пропущено.",
+                            mapping.TargetParameter, pair));
                         continue;
+                    }
 
                     error = string.Format(
                         "Параметр отверстия КР <{0}> доступен только для чтения.",
@@ -568,7 +660,11 @@ namespace FskHoleLayoutKR.Services
                     !ParameterCompatibility.IsCompatible(sourceType, targetType))
                 {
                     if (!mapping.IsDimensional)
+                    {
+                        notes.Add(string.Format(
+                            "Параметры {0} несовместимы по типу — сопоставление пропущено.", pair));
                         continue;
+                    }
 
                     error = string.Format(
                         "Параметры <{0}> → <{1}> несовместимы по типу.",
@@ -579,7 +675,12 @@ namespace FskHoleLayoutKR.Services
                 if (!CanWriteStorage(source, targetPrototype))
                 {
                     if (!mapping.IsDimensional)
+                    {
+                        notes.Add(string.Format(
+                            "Значение параметра «{0}» нельзя записать в «{1}» — сопоставление пропущено.",
+                            mapping.SourceParameter, mapping.TargetParameter));
                         continue;
+                    }
 
                     error = string.Format(
                         "Значение параметра <{0}> нельзя записать в параметр <{1}>. " +
@@ -597,80 +698,6 @@ namespace FskHoleLayoutKR.Services
             }
 
             return true;
-        }
-private static bool ValidateInternalTargets(
-            Document document,
-            FamilySymbol openingSymbol,
-            out string error)
-        {
-            error = string.Empty;
-
-            foreach (string name in new[] { SourceParameterName, UniqueIdParameterName })
-            {
-                Parameter parameter = FindParameterOnSymbol(openingSymbol, name);
-                if (parameter == null)
-                {
-                    // Проектный параметр может существовать только на экземпляре
-                    // (создан в проекте, а не в семействе) — это допустимо.
-                    if (HasProjectParameter(document, name))
-                        continue;
-
-                    error = string.Format(
-                        "В семействе отверстия КР отсутствует параметр «{0}».", name);
-                    return false;
-                }
-
-                if (parameter.StorageType != StorageType.String)
-                {
-                    error = string.Format(
-                        "Параметр «{0}» должен быть текстовым.", name);
-                    return false;
-                }
-
-                if (parameter.IsReadOnly)
-                {
-                    error = string.Format(
-                        "Параметр «{0}» должен быть доступен для записи.", name);
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        /// <summary>
-        /// Проверяет наличие параметра среди проектных параметров документа.
-        /// </summary>
-        private static bool HasProjectParameter(Document document, string name)
-        {
-            if (document == null || string.IsNullOrWhiteSpace(name))
-                return false;
-
-            // BindingMap нельзя перебирать через foreach (он отдаёт Binding, а не Definition) —
-            // используем штатный итератор, у которого Key — это Definition.
-            try
-            {
-                DefinitionBindingMapIterator iterator =
-                    document.ParameterBindings.ForwardIterator();
-                iterator.Reset();
-
-                while (iterator.MoveNext())
-                {
-                    Definition definition = iterator.Key;
-                    if (definition != null &&
-                        string.Equals(definition.Name, name,
-                            StringComparison.OrdinalIgnoreCase))
-                    {
-                        return true;
-                    }
-                }
-            }
-            catch (Exception)
-            {
-                // Не блокируем обработку из-за проблем чтения привязок проекта.
-            }
-
-            return false;
         }
 
         private static FamilyInstance CreateOpeningInstance(
@@ -1700,31 +1727,64 @@ private static bool ValidateInternalTargets(
             }
         }
 
-        private static void SetInternalText(Element element, string parameterName, string value)
+        /// <summary>
+        /// Пытается записать служебный текст. Отсутствие параметра или невозможность
+        /// записи не прерывают создание отверстия — причина попадает в примечания журнала.
+        /// </summary>
+        private static bool TrySetInternalText(
+            Element element,
+            string parameterName,
+            string value,
+            List<string> notes)
         {
             Parameter parameter = FindParameter(element, parameterName);
             if (parameter == null)
             {
-                throw new InvalidOperationException(string.Format(
-                    "У созданного отверстия не найден параметр «{0}».", parameterName));
+                notes.Add(string.Format(
+                    "Параметр «{0}» не найден — значение не записано.", parameterName));
+                return false;
             }
 
-            SetText(parameter, value, parameterName);
+            return TrySetText(parameter, value, parameterName, notes);
         }
 
-        private static void SetText(Parameter parameter, string value, string parameterName)
+        private static bool TrySetText(
+            Parameter parameter,
+            string value,
+            string parameterName,
+            List<string> notes)
         {
             if (parameter.StorageType != StorageType.String)
             {
-                throw new InvalidOperationException(string.Format(
-                    "Параметр «{0}» должен быть текстовым.", parameterName));
+                notes.Add(string.Format(
+                    "Параметр «{0}» не текстовый — значение не записано.", parameterName));
+                return false;
             }
 
-            if (!parameter.Set(value ?? string.Empty))
+            if (parameter.IsReadOnly)
             {
-                throw new InvalidOperationException(string.Format(
-                    "Не удалось записать значение в параметр «{0}».", parameterName));
+                notes.Add(string.Format(
+                    "Параметр «{0}» доступен только для чтения — значение не записано.", parameterName));
+                return false;
             }
+
+            try
+            {
+                if (!parameter.Set(value ?? string.Empty))
+                {
+                    notes.Add(string.Format(
+                        "Не удалось записать значение в параметр «{0}».", parameterName));
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                notes.Add(string.Format(
+                    "Не удалось записать значение в параметр «{0}»: {1}", parameterName, ex.Message));
+                return false;
+            }
+
+            return true;
         }
 
         private static string GetText(Parameter source)

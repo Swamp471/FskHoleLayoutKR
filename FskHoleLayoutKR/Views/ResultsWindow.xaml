@@ -121,6 +121,8 @@
                                         ElementStyle="{StaticResource CellTextStyle}" />
                     <DataGridTextColumn x:Name="ReasonColumn" Header="Причина" Binding="{Binding ReasonText}" Width="*"
                                         ElementStyle="{StaticResource CellTextStyle}" />
+                    <DataGridTextColumn x:Name="NotesColumn" Header="Примечания" Binding="{Binding Notes}" Width="280"
+                                        ElementStyle="{StaticResource CellTextStyle}" />
                 </DataGrid.Columns>
             </DataGrid>
                 </Border>

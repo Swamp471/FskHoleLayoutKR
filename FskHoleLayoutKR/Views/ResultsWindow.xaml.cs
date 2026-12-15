@@ -24,12 +24,26 @@ namespace FskHoleLayoutKR.Views
             LogGrid.ItemsSource = _entries;
 
             bool hasFailures = _entries.Any(e => e.Status != ProcessingStatus.Success);
+            bool hasNotes = _entries.Any(e => !string.IsNullOrWhiteSpace(e.Notes));
+
             ReasonColumn.Visibility = hasFailures ? Visibility.Visible : Visibility.Collapsed;
-            if (!hasFailures)
+            NotesColumn.Visibility = hasNotes ? Visibility.Visible : Visibility.Collapsed;
+
+            if (!hasFailures && !hasNotes)
             {
                 IdentifierColumn.Width = new DataGridLength(1, DataGridLengthUnitType.Star);
                 Width = 980;
                 MinWidth = 780;
+            }
+            else if (hasFailures && hasNotes)
+            {
+                Width = 1680;
+                MinWidth = 1180;
+            }
+            else if (hasNotes)
+            {
+                Width = 1480;
+                MinWidth = 1180;
             }
         }
 

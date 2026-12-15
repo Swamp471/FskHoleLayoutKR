@@ -23,7 +23,8 @@ namespace FskHoleLayoutKR.Services
                     "Тип отверстия",
                     "id отверстия КР",
                     "Результат",
-                    "Причина пропуска/ошибки"
+                    "Причина пропуска/ошибки",
+                    "Примечания"
                 };
 
                 for (int i = 0; i < headers.Length; i++)
@@ -39,6 +40,7 @@ namespace FskHoleLayoutKR.Services
                     sheet.Cell(row, 5).Value = entry.OpeningElementId;
                     sheet.Cell(row, 6).Value = entry.StatusText;
                     sheet.Cell(row, 7).Value = entry.ReasonText;
+                    sheet.Cell(row, 8).Value = entry.Notes ?? string.Empty;
                     row++;
                 }
 
