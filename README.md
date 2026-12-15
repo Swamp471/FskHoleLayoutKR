@@ -275,8 +275,9 @@
 1. Visual Studio 2017/2019/2022/2026, workload **.NET desktop development**
    и компонент **.NET Framework 4.7.2 development tools** (targeting pack 4.7.2).
 2. Откройте `FskHoleLayoutKR.sln`.
-3. Restore NuGet: `Autodesk.Revit.SDK 2019.2.1`, `ClosedXML 0.87.1` и
-   `DocumentFormat.OpenXml 2.5.0` (сборка 2.5.5631.0).
+3. Restore NuGet: `Autodesk.Revit.SDK 2019.2.1`, `ClosedXML 0.87.1`
+   (сборка `ClosedXML.dll` версии `0.87.0.0`) и `DocumentFormat.OpenXml 2.5.0`
+   (сборка `DocumentFormat.OpenXml.dll` версии `2.5.5631.0`).
 4. **Build → Build Solution** (Ctrl+Shift+B).
 
 Проект собирается под **x64** и **.NET Framework 4.7.2** — Revit 2019 только 64-битный.
