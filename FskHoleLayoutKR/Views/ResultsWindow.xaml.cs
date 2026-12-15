@@ -27,8 +27,7 @@ namespace FskHoleLayoutKR.Views
             _entries = new ObservableCollection<ProcessingLogEntry>(entries ?? new ProcessingLogEntry[0]);
             LogGrid.ItemsSource = _entries;
 
-            bool hasFailures = _entries.Any(e => e.Status != ProcessingStatus.Success);
-            bool hasNotes = _entries.Any(e => !string.IsNullOrWhiteSpace(e.Notes));
+            bool hasNotes = _entries.Any(e => !string.IsNullOrWhiteSpace(e.NotesText));
 
             // В «Ошибка» попадают неуспешные строки и условно обработанные
             // (успешно созданное отверстие, но с примечанием, требующим внимания).
@@ -40,21 +39,15 @@ namespace FskHoleLayoutKR.Views
             ErrorText.Text = "Ошибка: " + errorCount;
             ErrorText.Visibility = errorCount > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            ReasonColumn.Visibility = hasFailures ? Visibility.Visible : Visibility.Collapsed;
             NotesColumn.Visibility = hasNotes ? Visibility.Visible : Visibility.Collapsed;
 
-            if (!hasFailures && !hasNotes)
+            if (!hasNotes)
             {
                 IdentifierColumn.Width = new DataGridLength(1, DataGridLengthUnitType.Star);
                 Width = 980;
                 MinWidth = 780;
             }
-            else if (hasFailures && hasNotes)
-            {
-                Width = 1680;
-                MinWidth = 1180;
-            }
-            else if (hasNotes)
+            else
             {
                 Width = 1480;
                 MinWidth = 1180;

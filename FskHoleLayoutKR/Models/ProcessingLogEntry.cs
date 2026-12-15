@@ -35,11 +35,28 @@ namespace FskHoleLayoutKR.Models
         public string Notes { get; set; }
 
         /// <summary>
-        /// Причина выводится только для неуспешных строк.
+        /// Текст для столбца «Примечания». Для неуспешных строк сюда добавляется
+        /// причина, которая раньше выводилась в отдельном столбце.
+        /// Для успешно созданного отверстия остаются только собственные примечания.
         /// </summary>
-        public string ReasonText
+        public string NotesText
         {
-            get { return Status == ProcessingStatus.Success ? string.Empty : Reason; }
+            get
+            {
+                string notes = Notes ?? string.Empty;
+
+                if (Status == ProcessingStatus.Success)
+                    return notes;
+
+                string reason = Reason ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(reason))
+                    return notes;
+
+                if (string.IsNullOrWhiteSpace(notes))
+                    return reason;
+
+                return reason + "; " + notes;
+            }
         }
 
         public string StatusText
