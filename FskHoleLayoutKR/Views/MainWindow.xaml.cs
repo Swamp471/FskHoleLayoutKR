@@ -210,21 +210,11 @@ namespace FskHoleLayoutKR.Views
                     return false;
                 }
 
-                foreach (ParameterMappingRow mapping in row.Mappings)
+                string structureError;
+                if (!MappingValidation.ValidateStructure(row.Mappings, out structureError))
                 {
-                    bool hasSource = !string.IsNullOrWhiteSpace(mapping.SourceParameter);
-                    bool hasTarget = !string.IsNullOrWhiteSpace(mapping.TargetParameter);
-
-                    if (!hasSource && !hasTarget)
-                        continue;
-
-                    if (!hasSource || !hasTarget)
-                    {
-                        error = string.Format(
-                            "В задании <{0}> строка сопоставления заполнена не полностью. Заполните оба параметра или очистите строку.",
-                            row.Title);
-                        return false;
-                    }
+                    error = string.Format("Задание «{0}»: {1}", row.Title, structureError);
+                    return false;
                 }
             }
 

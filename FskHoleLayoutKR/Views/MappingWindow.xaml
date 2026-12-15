@@ -303,7 +303,7 @@
                                    Foreground="{StaticResource TextMutedBrush}"
                                    TextWrapping="Wrap"
                                    MaxWidth="850"
-                                   Text="Минимум одно сопоставление. Справа доступны только параметры отверстия КР, в которые значение выбранного параметра задания можно записать без потери (int → int / double / string, double → double / string и т.п.)." />
+                                   Text="Дополнительные сопоставления необязательны: пустые строки пропускаются. Справа доступны только параметры отверстия КР, в которые значение выбранного параметра задания можно записать без потери (int → int / double / string, double → double / string и т.п.)." />
                         <Grid Margin="0,0,0,4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="320" SharedSizeGroup="OtherSource" />

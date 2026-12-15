@@ -69,6 +69,7 @@
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Services\ExcelLogExporter.cs" />
     <Compile Include="Services\MappingDefaults.cs" />
+    <Compile Include="Services\MappingValidation.cs" />
     <Compile Include="Services\OpeningProcessor.cs" />
     <Compile Include="Services\ParameterCompatibility.cs" />
     <Compile Include="Services\RevitModelExplorer.cs" />

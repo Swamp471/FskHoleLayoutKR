@@ -482,35 +482,21 @@ namespace FskHoleLayoutKR.Services
             writes = new List<ParameterWrite>();
             error = string.Empty;
 
-            if (task.Mappings == null || task.Mappings.Count == 0)
-            {
-                error = "Для задания не настроено сопоставление параметров.";
-                return false;
-            }
-
             if (task.OpeningSymbol == null || task.OpeningSymbol.Symbol == null)
             {
                 error = "Не выбрано семейство отверстия КР.";
                 return false;
             }
 
+            // Те же правила, что в окнах: габаритные строки обязательны,
+            // пустые дополнительные строки допустимы.
+            if (!MappingValidation.ValidateStructure(task.Mappings, out error))
+                return false;
+
             foreach (ParameterMappingRow mapping in task.Mappings)
             {
-                if (mapping == null)
+                if (MappingValidation.IsEmpty(mapping))
                     continue;
-
-                bool hasSource = !string.IsNullOrWhiteSpace(mapping.SourceParameter);
-                bool hasTarget = !string.IsNullOrWhiteSpace(mapping.TargetParameter);
-
-                // Пустые строки (необязательные доп. параметры) пропускаем.
-                if (!hasSource && !hasTarget)
-                    continue;
-
-                if (!hasSource || !hasTarget)
-                {
-                    error = "В сопоставлении параметров есть незаполненная строка. Заполните оба параметра или очистите строку.";
-                    return false;
-                }
 
                 Parameter source = FindParameter(taskInstance, mapping.SourceParameter);
                 if (source == null)

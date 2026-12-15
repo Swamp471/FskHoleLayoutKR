@@ -192,8 +192,7 @@ namespace FskHoleLayoutKR.Views
 
             foreach (ParameterMappingRow row in _dimensionalRows)
             {
-                if (string.IsNullOrWhiteSpace(row.SourceParameter) ||
-                    string.IsNullOrWhiteSpace(row.TargetParameter))
+                if (!MappingValidation.IsComplete(row))
                 {
                     error = "В строке \"Габаритные параметры\" не выбран один из параметров.";
                     return false;
@@ -210,13 +209,11 @@ namespace FskHoleLayoutKR.Views
 
             foreach (ParameterMappingRow row in _otherRows)
             {
-                bool hasSource = !string.IsNullOrWhiteSpace(row.SourceParameter);
-                bool hasTarget = !string.IsNullOrWhiteSpace(row.TargetParameter);
-
-                if (!hasSource && !hasTarget)
+                // Дополнительные строки необязательны: пустая строка пропускается.
+                if (MappingValidation.IsEmpty(row))
                     continue;
 
-                if (!hasSource || !hasTarget)
+                if (!MappingValidation.IsComplete(row))
                 {
                     error = "В строке \"Остальные параметры\" заполнен только один параметр. Заполните оба или очистите строку.";
                     return false;
