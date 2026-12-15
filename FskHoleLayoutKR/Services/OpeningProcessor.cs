@@ -60,7 +60,8 @@ namespace FskHoleLayoutKR.Services
                     {
                         Section = linkSection,
                         Status = ProcessingStatus.InvalidParameters,
-                        Reason = "Не выбрано семейство задания ОВиВК."
+                        Reason = "Не выбрано семейство задания ОВиВК.",
+                        TestReason = "В настройках задания не выбрано семейство задания ОВиВК."
                     });
                     continue;
                 }
@@ -82,7 +83,8 @@ namespace FskHoleLayoutKR.Services
                         Section = linkSection,
                         OpeningType = task.TaskSymbol.DisplayName,
                         Status = ProcessingStatus.InvalidParameters,
-                        Reason = "Не удалось получить документ связанной модели с заданием."
+                        Reason = "Не удалось получить документ связанной модели с заданием.",
+                        TestReason = "Не удалось получить Document связанной модели для выбранного семейства задания."
                     });
                     continue;
                 }
@@ -122,7 +124,13 @@ namespace FskHoleLayoutKR.Services
                         Section = linkSection,
                         OpeningType = task.TaskSymbol.DisplayName,
                         Status = ProcessingStatus.PlacementFailed,
-                        Reason = transformError
+                        Reason = transformError,
+                        TestReason = transformError + string.Format(
+                            CultureInfo.CurrentCulture,
+                            " Связь: «{0}».",
+                            settings.SelectedLinkedModel == null
+                                ? "не выбрана"
+                                : settings.SelectedLinkedModel.Name)
                     });
                     continue;
                 }
@@ -177,7 +185,8 @@ namespace FskHoleLayoutKR.Services
                     Section = section,
                     OpeningType = task.TaskSymbol.DisplayName,
                     Status = ProcessingStatus.InvalidParameters,
-                    Reason = "Не удалось прочитать экземпляры задания: " + ex.Message
+                    Reason = "Не удалось прочитать экземпляры задания: " + ex.Message,
+                    TestReason = "Не удалось прочитать экземпляры задания: " + ex
                 });
                 return;
             }
@@ -212,6 +221,9 @@ namespace FskHoleLayoutKR.Services
                 {
                     entry.Status = ProcessingStatus.PlacementFailed;
                     entry.Reason = "Ошибка обработки задания: " + ex.Message;
+
+                    if (string.IsNullOrWhiteSpace(entry.TestReason))
+                        entry.TestReason = "Ошибка обработки задания: " + ex;
                 }
 
                 entries.Add(entry);
@@ -230,15 +242,54 @@ namespace FskHoleLayoutKR.Services
             ProcessingLogEntry entry)
         {
             var notes = new List<string>();
+            var diagnostics = new List<string>();
+
+            diagnostics.Add(string.Format(
+                CultureInfo.CurrentCulture,
+                "Задание: Id {0}; UniqueId «{1}»; тип «{2}».",
+                taskInstance.Id.IntegerValue,
+                taskInstance.UniqueId,
+                GetTaskTypeName(taskInstance)));
+            diagnostics.Add(string.Format(
+                CultureInfo.CurrentCulture,
+                "Связь: «{0}»; раздел: «{1}»; радиус поиска: {2:0} мм.",
+                sourceModelName,
+                section,
+                searchRadiusFeet / FeetPerMm));
+            diagnostics.Add("Трансформация связи: " + DescribeTransform(transform));
+
             try
             {
                 ProcessInstanceCore(
                     activeDoc, taskInstance, task, transform, sourceModelName,
-                    section, searchRadiusFeet, processedKeys, entry, notes);
+                    section, searchRadiusFeet, processedKeys, entry, notes, diagnostics);
+            }
+            catch (Exception ex)
+            {
+                diagnostics.Add("Исключение: " + ex);
+
+                if (entry.Status == ProcessingStatus.Success)
+                {
+                    entry.Status = ProcessingStatus.PlacementFailed;
+                    entry.Reason = "Ошибка обработки задания: " + ex.Message;
+                }
+
+                throw;
             }
             finally
             {
                 entry.Notes = string.Join("; ", notes);
+
+                if (entry.Status != ProcessingStatus.Success)
+                {
+                    if (!string.IsNullOrWhiteSpace(entry.Reason))
+                        diagnostics.Add("Итог: " + entry.Reason);
+
+                    if (notes.Count > 0)
+                        diagnostics.Add("Примечания: " + string.Join("; ", notes));
+
+                    entry.TestReason = string.Join(" | ", diagnostics);
+                }
             }
         }
 
@@ -252,7 +303,8 @@ namespace FskHoleLayoutKR.Services
             double searchRadiusFeet,
             HashSet<string> processedKeys,
             ProcessingLogEntry entry,
-            List<string> notes)
+            List<string> notes,
+            List<string> diagnostics)
         {
             string uniqueId = taskInstance.UniqueId ?? string.Empty;
             string key = MakeKey(sourceModelName, uniqueId);
@@ -262,6 +314,9 @@ namespace FskHoleLayoutKR.Services
             {
                 entry.Status = ProcessingStatus.AlreadyProcessed;
                 entry.Reason = "Отверстие для этого задания уже создано ранее.";
+                diagnostics.Add(
+                    "Проверка повторного запуска: ключ «" + sourceModelName +
+                    " / " + uniqueId + "» уже найден среди созданных отверстий.");
                 return;
             }
 
@@ -271,8 +326,11 @@ namespace FskHoleLayoutKR.Services
             {
                 entry.Status = ProcessingStatus.UndefinedHostType;
                 entry.Reason = hostError;
+                diagnostics.Add("Определение типа конструкции: " + hostError);
                 return;
             }
+
+            diagnostics.Add("Тип конструкции: " + hostType + ".");
 
             XYZ point;
             double rotation;
@@ -280,8 +338,15 @@ namespace FskHoleLayoutKR.Services
             {
                 entry.Status = ProcessingStatus.InvalidParameters;
                 entry.Reason = "Не удалось определить точку вставки семейства задания.";
+                diagnostics.Add(
+                    "Определение точки вставки: у экземпляра задания нет LocationPoint " +
+                    "и не удалось получить габаритную рамку.");
                 return;
             }
+
+            diagnostics.Add(
+                "Точка в активной модели: " + DescribePoint(point) +
+                string.Format(CultureInfo.CurrentCulture, "; поворот {0:0.0}°.", rotation * 180.0 / Math.PI));
 
             List<ParameterWrite> writes;
             string mappingError;
@@ -289,6 +354,7 @@ namespace FskHoleLayoutKR.Services
             {
                 entry.Status = ProcessingStatus.InvalidParameters;
                 entry.Reason = mappingError;
+                diagnostics.Add("Проверка сопоставлений: " + mappingError);
                 return;
             }
 
@@ -300,6 +366,7 @@ namespace FskHoleLayoutKR.Services
             {
                 entry.Status = ProcessingStatus.InvalidParameters;
                 entry.Reason = "Не выбрано семейство отверстия КР.";
+                diagnostics.Add("Семейство отверстия КР не выбрано или не загружено.");
                 return;
             }
 
@@ -310,12 +377,28 @@ namespace FskHoleLayoutKR.Services
             {
                 entry.Status = ProcessingStatus.HostNotFound;
                 entry.Reason = matchError;
+                diagnostics.Add("Поиск основы: " + matchError);
                 if (!string.IsNullOrWhiteSpace(hostDetails))
+                {
+                    diagnostics.Add("Диагностика поиска: " + hostDetails);
                     notes.Add(hostDetails);
+                }
                 return;
             }
 
+            diagnostics.Add(string.Format(
+                CultureInfo.CurrentCulture,
+                "Найдена основа: {0}; Id {1}; расстояние до грани {2:0.0} мм; в плане {3:0.0} мм.",
+                hostType,
+                match.Element.Id.IntegerValue,
+                match.FaceDistance / FeetPerMm,
+                match.PlanDistance / FeetPerMm));
+
             Level level = ResolveLevel(activeDoc, match.Element, point);
+            diagnostics.Add(string.Format(
+                "Уровень основы: «{0}».",
+                level == null ? "не определён" : level.Name));
+
             FamilyInstance opening = null;
 
             Transaction transaction = null;
@@ -335,6 +418,11 @@ namespace FskHoleLayoutKR.Services
                 if (opening == null)
                     throw new InvalidOperationException(
                         "Не удалось создать экземпляр выбранного семейства отверстия КР.");
+
+                diagnostics.Add(string.Format(
+                    "Создан экземпляр отверстия: Id {0}; семейство «{1}».",
+                    opening.Id.IntegerValue,
+                    openingSymbol.Name));
 
                 // Служебные параметры не блокируют создание отверстия:
                 // если параметра нет или он недоступен, пишем примечание в журнал.
@@ -442,6 +530,7 @@ namespace FskHoleLayoutKR.Services
                 entry.Status = ProcessingStatus.PlacementFailed;
                 entry.Reason = "Не удалось разместить отверстие: " + ex.Message;
                 entry.OpeningElementId = string.Empty;
+                diagnostics.Add("Исключение при создании/заполнении отверстия: " + ex);
             }
             finally
             {
@@ -548,6 +637,32 @@ namespace FskHoleLayoutKR.Services
                 rotation = Math.Atan2(worldDirection.Y / length, worldDirection.X / length);
 
             return true;
+        }
+
+        private static string DescribePoint(XYZ point)
+        {
+            if (point == null)
+                return "не определена";
+
+            return string.Format(
+                CultureInfo.CurrentCulture,
+                "X={0:0} мм, Y={1:0} мм, Z={2:0} мм",
+                point.X / FeetPerMm,
+                point.Y / FeetPerMm,
+                point.Z / FeetPerMm);
+        }
+
+        private static string DescribeTransform(Transform transform)
+        {
+            if (transform == null)
+                return "не определена";
+
+            return string.Format(
+                CultureInfo.CurrentCulture,
+                "начало X={0:0} мм, Y={1:0} мм, Z={2:0} мм",
+                transform.Origin.X / FeetPerMm,
+                transform.Origin.Y / FeetPerMm,
+                transform.Origin.Z / FeetPerMm);
         }
 
         private static bool TryBuildWriteOperations(

@@ -63,6 +63,12 @@
             <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
         </Style>
 
+        <!--  Временный стиль тестового столбца, удалить перед релизом.  -->
+        <Style x:Key="TestCellTextStyle" TargetType="TextBlock" BasedOn="{StaticResource CellTextStyle}">
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="TextAlignment" Value="Left" />
+        </Style>
+
     </Window.Resources>
 
     <Grid>
@@ -121,6 +127,9 @@
                                         ElementStyle="{StaticResource CellTextStyle}" />
                     <DataGridTextColumn x:Name="NotesColumn" Header="Примечания" Binding="{Binding NotesText}" Width="*"
                                         ElementStyle="{StaticResource CellTextStyle}" />
+                    <!--  Временный тестовый столбец, удалить перед релизом.  -->
+                    <DataGridTextColumn x:Name="TestReasonColumn" Header="Причина (тест)" Binding="{Binding TestReason}" Width="360"
+                                        ElementStyle="{StaticResource TestCellTextStyle}" />
                 </DataGrid.Columns>
             </DataGrid>
                 </Border>

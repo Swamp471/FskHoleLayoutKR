@@ -28,6 +28,7 @@ namespace FskHoleLayoutKR.Views
             LogGrid.ItemsSource = _entries;
 
             bool hasNotes = _entries.Any(e => !string.IsNullOrWhiteSpace(e.NotesText));
+            bool hasTestReason = _entries.Any(e => !string.IsNullOrWhiteSpace(e.TestReason));
 
             // В «Ошибка» попадают неуспешные строки и условно обработанные
             // (успешно созданное отверстие, но с примечанием, требующим внимания).
@@ -40,8 +41,14 @@ namespace FskHoleLayoutKR.Views
             ErrorText.Visibility = errorCount > 0 ? Visibility.Visible : Visibility.Collapsed;
 
             NotesColumn.Visibility = hasNotes ? Visibility.Visible : Visibility.Collapsed;
+            TestReasonColumn.Visibility = hasTestReason ? Visibility.Visible : Visibility.Collapsed;
 
-            if (!hasNotes)
+            if (hasTestReason)
+            {
+                Width = 1840;
+                MinWidth = 1400;
+            }
+            else if (!hasNotes)
             {
                 IdentifierColumn.Width = new DataGridLength(1, DataGridLengthUnitType.Star);
                 Width = 980;
