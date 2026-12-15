@@ -106,7 +106,8 @@ namespace FskHoleLayoutKR.Views
                     return containsKeyword;
             }
 
-            return available.FirstOrDefault();
+            // Ничего похожего нет — оставляем параметр пустым для ручного выбора.
+            return null;
         }
 
         private void AddDimensionalRow(string preferredName, string keyword)
