@@ -140,12 +140,28 @@
                     </Style.Triggers>
                 </Style>
             </Border.Style>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Grid>
+                <StackPanel Orientation="Horizontal"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center">
+                    <TextBlock x:Name="TotalText"
+                               VerticalAlignment="Center"
+                               FontSize="13"
+                               Foreground="#4A4A4A" />
+                    <TextBlock x:Name="ErrorText"
+                               Margin="24,0,0,0"
+                               VerticalAlignment="Center"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource AccentDarkBrush}"
+                               Visibility="Collapsed" />
+                </StackPanel>
                 <Button Width="190" Height="36"
+                        HorizontalAlignment="Right"
                         Style="{StaticResource ContentAccentButton}"
                         Content="Экспорт в Excel"
                         Click="ExportButton_Click" />
-            </StackPanel>
+            </Grid>
         </Border>
     </Grid>
 </Window>

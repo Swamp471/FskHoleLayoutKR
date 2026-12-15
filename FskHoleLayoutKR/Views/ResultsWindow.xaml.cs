@@ -26,6 +26,16 @@ namespace FskHoleLayoutKR.Views
             bool hasFailures = _entries.Any(e => e.Status != ProcessingStatus.Success);
             bool hasNotes = _entries.Any(e => !string.IsNullOrWhiteSpace(e.Notes));
 
+            // В «Ошибка» попадают неуспешные строки и условно обработанные
+            // (успешно созданное отверстие, но с примечанием, требующим внимания).
+            int errorCount = _entries.Count(e =>
+                (e.Status != ProcessingStatus.Success && e.Status != ProcessingStatus.AlreadyProcessed) ||
+                !string.IsNullOrWhiteSpace(e.Notes));
+
+            TotalText.Text = "Всего: " + _entries.Count;
+            ErrorText.Text = "Ошибка: " + errorCount;
+            ErrorText.Visibility = errorCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+
             ReasonColumn.Visibility = hasFailures ? Visibility.Visible : Visibility.Collapsed;
             NotesColumn.Visibility = hasNotes ? Visibility.Visible : Visibility.Collapsed;
 
