@@ -503,6 +503,20 @@ namespace FskHoleLayoutKR.Services
                 if (excludeInternal && InternalParameterNames.Contains(name))
                     continue;
 
+                // В списке целевых параметров отверстия не показываем недоступные для записи.
+                bool isReadOnly = false;
+                try
+                {
+                    isReadOnly = parameter.IsReadOnly;
+                }
+                catch (Exception)
+                {
+                    isReadOnly = false;
+                }
+
+                if (excludeInternal && isReadOnly)
+                    continue;
+
                 if (destination.ContainsKey(name))
                     continue;
 

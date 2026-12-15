@@ -326,10 +326,16 @@ namespace FskHoleLayoutKR.Services
                 foreach (ParameterWrite write in writes)
                 {
                     Parameter target = FindParameter(opening, write.TargetName);
-                    if (target == null)
+
+                    // Необязательное сопоставление не должно откатывать создание отверстия.
+                    if (target == null || target.IsReadOnly)
                     {
+                        if (!write.IsDimensional)
+                            continue;
+
                         throw new InvalidOperationException(string.Format(
-                            "У созданного отверстия не найден параметр «{0}».", write.TargetName));
+                            "У созданного отверстия не найден доступный для записи параметр «{0}».",
+                            write.TargetName));
                     }
 
                     WriteValue(target, write.Source, write.TargetName);
@@ -534,6 +540,9 @@ namespace FskHoleLayoutKR.Services
 
                 if (targetPrototype == null)
                 {
+                    if (!mapping.IsDimensional)
+                        continue;
+
                     error = string.Format(
                         "В семействе отверстия КР отсутствует параметр <{0}>.",
                         mapping.TargetParameter);
@@ -542,6 +551,9 @@ namespace FskHoleLayoutKR.Services
 
                 if (targetPrototype.IsReadOnly)
                 {
+                    if (!mapping.IsDimensional)
+                        continue;
+
                     error = string.Format(
                         "Параметр отверстия КР <{0}> доступен только для чтения.",
                         mapping.TargetParameter);
@@ -555,6 +567,9 @@ namespace FskHoleLayoutKR.Services
                     targetType != ParameterType.Invalid &&
                     !ParameterCompatibility.IsCompatible(sourceType, targetType))
                 {
+                    if (!mapping.IsDimensional)
+                        continue;
+
                     error = string.Format(
                         "Параметры <{0}> → <{1}> несовместимы по типу.",
                         mapping.SourceParameter, mapping.TargetParameter);
@@ -563,6 +578,9 @@ namespace FskHoleLayoutKR.Services
 
                 if (!CanWriteStorage(source, targetPrototype))
                 {
+                    if (!mapping.IsDimensional)
+                        continue;
+
                     error = string.Format(
                         "Значение параметра <{0}> нельзя записать в параметр <{1}>. " +
                         "Типы хранения значения несовместимы.",
