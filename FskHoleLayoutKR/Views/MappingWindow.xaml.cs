@@ -92,14 +92,8 @@ namespace FskHoleLayoutKR.Views
 
         private void AddOtherRow()
         {
+            // Дополнительная строка необязательна — по умолчанию оставляем её пустой.
             var row = new ParameterMappingRow(false, "Информация", _sourceOptions, _targetOptions);
-
-            if (_sourceOptions.Count > 0)
-                row.SourceParameter = _sourceOptions[0].Name;
-
-            var compatible = row.TargetParameters.ToList();
-            if (compatible.Count > 0)
-                row.TargetParameter = compatible[0].Name;
 
             _otherRows.Add(row);
             RefreshOtherRowDeletability();
@@ -148,15 +142,7 @@ namespace FskHoleLayoutKR.Views
             }
 
             if (_otherRows.Count == 0)
-            {
-                var row = new ParameterMappingRow(false, "Информация", _sourceOptions, _targetOptions);
-                if (_sourceOptions.Count > 0)
-                    row.SourceParameter = _sourceOptions[0].Name;
-                var compatible = row.TargetParameters.ToList();
-                if (compatible.Count > 0)
-                    row.TargetParameter = compatible[0].Name;
-                _otherRows.Add(row);
-            }
+                AddOtherRow();
 
             RefreshOtherRowDeletability();
         }
