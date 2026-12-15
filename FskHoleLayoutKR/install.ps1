@@ -24,9 +24,7 @@ Copy-Item -Path $dll -Destination $RevitAddinsPath -Force
 # RevitAPI/RevitAPIUI/AdWindows не копируем — их загружает сам Revit.
 $dependencyNames = @(
     'ClosedXML.dll',
-    'DocumentFormat.OpenXml.dll',
-    'ExcelNumberFormat.dll',
-    'System.IO.Packaging.dll'
+    'DocumentFormat.OpenXml.dll'
 )
 
 foreach ($name in $dependencyNames) {

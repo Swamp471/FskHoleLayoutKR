@@ -275,7 +275,8 @@
 1. Visual Studio 2017/2019/2022/2026, workload **.NET desktop development**
    и компонент **.NET Framework 4.7.2 development tools** (targeting pack 4.7.2).
 2. Откройте `FskHoleLayoutKR.sln`.
-3. Restore NuGet: `Autodesk.Revit.SDK 2019.2.1` и `ClosedXML 0.95.4`.
+3. Restore NuGet: `Autodesk.Revit.SDK 2019.2.1`, `ClosedXML 0.87.1` и
+   `DocumentFormat.OpenXml 2.5.0` (сборка 2.5.5631.0).
 4. **Build → Build Solution** (Ctrl+Shift+B).
 
 Проект собирается под **x64** и **.NET Framework 4.7.2** — Revit 2019 только 64-битный.
@@ -313,8 +314,8 @@ MSBuild.exe FskHoleLayoutKR.sln /p:Configuration=Debug `
 powershell -ExecutionPolicy Bypass -File .\FskHoleLayoutKR\install.ps1 -Configuration Debug
 ```
 
-Скрипт копирует DLL и зависимости (`ClosedXML` и др.), формирует манифест
-в `C:\ProgramData\Autodesk\Revit\Addins\2019\`. Перезапустите Revit 2019
+Скрипт копирует DLL и зависимости (`ClosedXML.dll`, `DocumentFormat.OpenXml.dll`),
+формирует манифест в `C:\ProgramData\Autodesk\Revit\Addins\2019\`. Перезапустите Revit 2019
 и разрешите загрузку аддина, если появится предупреждение.
 После установки кнопка доступна на вкладке **КЖ** → панель **Отверстия**.
 
