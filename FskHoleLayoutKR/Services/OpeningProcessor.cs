@@ -61,7 +61,7 @@ namespace FskHoleLayoutKR.Services
                         Section = linkSection,
                         Status = ProcessingStatus.InvalidParameters,
                         Reason = "Не выбрано семейство задания ОВиВК.",
-                        TestReason = "В настройках задания не выбрано семейство задания ОВиВК."
+                        TestReason = "Этап: проверка настроек задания."
                     });
                     continue;
                 }
@@ -84,7 +84,7 @@ namespace FskHoleLayoutKR.Services
                         OpeningType = task.TaskSymbol.DisplayName,
                         Status = ProcessingStatus.InvalidParameters,
                         Reason = "Не удалось получить документ связанной модели с заданием.",
-                        TestReason = "Не удалось получить Document связанной модели для выбранного семейства задания."
+                        TestReason = "Этап: получение документа связанной модели."
                     });
                     continue;
                 }
@@ -125,12 +125,7 @@ namespace FskHoleLayoutKR.Services
                         OpeningType = task.TaskSymbol.DisplayName,
                         Status = ProcessingStatus.PlacementFailed,
                         Reason = transformError,
-                        TestReason = transformError + string.Format(
-                            CultureInfo.CurrentCulture,
-                            " Связь: «{0}».",
-                            settings.SelectedLinkedModel == null
-                                ? "не выбрана"
-                                : settings.SelectedLinkedModel.Name)
+                        TestReason = "Этап: получение трансформации связи."
                     });
                     continue;
                 }
@@ -186,7 +181,7 @@ namespace FskHoleLayoutKR.Services
                     OpeningType = task.TaskSymbol.DisplayName,
                     Status = ProcessingStatus.InvalidParameters,
                     Reason = "Не удалось прочитать экземпляры задания: " + ex.Message,
-                    TestReason = "Не удалось прочитать экземпляры задания: " + ex
+                    TestReason = "Этап: чтение экземпляров задания. " + ex
                 });
                 return;
             }
@@ -244,18 +239,6 @@ namespace FskHoleLayoutKR.Services
             var notes = new List<string>();
             var diagnostics = new List<string>();
 
-            diagnostics.Add(string.Format(
-                CultureInfo.CurrentCulture,
-                "Задание: Id {0}; UniqueId «{1}»; тип «{2}».",
-                taskInstance.Id.IntegerValue,
-                taskInstance.UniqueId,
-                GetTaskTypeName(taskInstance)));
-            diagnostics.Add(string.Format(
-                CultureInfo.CurrentCulture,
-                "Связь: «{0}»; раздел: «{1}»; радиус поиска: {2:0} мм.",
-                sourceModelName,
-                section,
-                searchRadiusFeet / FeetPerMm));
             diagnostics.Add("Трансформация связи: " + DescribeTransform(transform));
 
             try
@@ -266,7 +249,7 @@ namespace FskHoleLayoutKR.Services
             }
             catch (Exception ex)
             {
-                diagnostics.Add("Исключение: " + ex);
+                diagnostics.Insert(0, "Исключение: " + ex);
 
                 if (entry.Status == ProcessingStatus.Success)
                 {
@@ -281,15 +264,7 @@ namespace FskHoleLayoutKR.Services
                 entry.Notes = string.Join("; ", notes);
 
                 if (entry.Status != ProcessingStatus.Success)
-                {
-                    if (!string.IsNullOrWhiteSpace(entry.Reason))
-                        diagnostics.Add("Итог: " + entry.Reason);
-
-                    if (notes.Count > 0)
-                        diagnostics.Add("Примечания: " + string.Join("; ", notes));
-
                     entry.TestReason = string.Join(" | ", diagnostics);
-                }
             }
         }
 
@@ -314,9 +289,7 @@ namespace FskHoleLayoutKR.Services
             {
                 entry.Status = ProcessingStatus.AlreadyProcessed;
                 entry.Reason = "Отверстие для этого задания уже создано ранее.";
-                diagnostics.Add(
-                    "Проверка повторного запуска: ключ «" + sourceModelName +
-                    " / " + uniqueId + "» уже найден среди созданных отверстий.");
+                diagnostics.Insert(0, "Этап: проверка повторного запуска — отверстие уже есть в модели.");
                 return;
             }
 
@@ -326,11 +299,9 @@ namespace FskHoleLayoutKR.Services
             {
                 entry.Status = ProcessingStatus.UndefinedHostType;
                 entry.Reason = hostError;
-                diagnostics.Add("Определение типа конструкции: " + hostError);
+                diagnostics.Insert(0, "Этап: определение типа конструкции.");
                 return;
             }
-
-            diagnostics.Add("Тип конструкции: " + hostType + ".");
 
             XYZ point;
             double rotation;
@@ -338,15 +309,14 @@ namespace FskHoleLayoutKR.Services
             {
                 entry.Status = ProcessingStatus.InvalidParameters;
                 entry.Reason = "Не удалось определить точку вставки семейства задания.";
-                diagnostics.Add(
-                    "Определение точки вставки: у экземпляра задания нет LocationPoint " +
-                    "и не удалось получить габаритную рамку.");
+                diagnostics.Insert(0, "Этап: определение точки вставки задания.");
                 return;
             }
 
             diagnostics.Add(
                 "Точка в активной модели: " + DescribePoint(point) +
                 string.Format(CultureInfo.CurrentCulture, "; поворот {0:0.0}°.", rotation * 180.0 / Math.PI));
+            int pointDiagnosticIndex = diagnostics.Count - 1;
 
             List<ParameterWrite> writes;
             string mappingError;
@@ -354,7 +324,7 @@ namespace FskHoleLayoutKR.Services
             {
                 entry.Status = ProcessingStatus.InvalidParameters;
                 entry.Reason = mappingError;
-                diagnostics.Add("Проверка сопоставлений: " + mappingError);
+                diagnostics.Insert(0, "Этап: проверка сопоставлений параметров.");
                 return;
             }
 
@@ -366,7 +336,7 @@ namespace FskHoleLayoutKR.Services
             {
                 entry.Status = ProcessingStatus.InvalidParameters;
                 entry.Reason = "Не выбрано семейство отверстия КР.";
-                diagnostics.Add("Семейство отверстия КР не выбрано или не загружено.");
+                diagnostics.Insert(0, "Этап: выбор семейства отверстия КР.");
                 return;
             }
 
@@ -377,12 +347,11 @@ namespace FskHoleLayoutKR.Services
             {
                 entry.Status = ProcessingStatus.HostNotFound;
                 entry.Reason = matchError;
-                diagnostics.Add("Поиск основы: " + matchError);
+                // Координаты точки уже выводятся в «Примечаниях» вместе с диагностикой поиска.
+                diagnostics.RemoveAt(pointDiagnosticIndex);
+                diagnostics.Insert(0, "Этап: поиск основы.");
                 if (!string.IsNullOrWhiteSpace(hostDetails))
-                {
-                    diagnostics.Add("Диагностика поиска: " + hostDetails);
                     notes.Add(hostDetails);
-                }
                 return;
             }
 
@@ -418,11 +387,6 @@ namespace FskHoleLayoutKR.Services
                 if (opening == null)
                     throw new InvalidOperationException(
                         "Не удалось создать экземпляр выбранного семейства отверстия КР.");
-
-                diagnostics.Add(string.Format(
-                    "Создан экземпляр отверстия: Id {0}; семейство «{1}».",
-                    opening.Id.IntegerValue,
-                    openingSymbol.Name));
 
                 // Служебные параметры не блокируют создание отверстия:
                 // если параметра нет или он недоступен, пишем примечание в журнал.
@@ -530,7 +494,7 @@ namespace FskHoleLayoutKR.Services
                 entry.Status = ProcessingStatus.PlacementFailed;
                 entry.Reason = "Не удалось разместить отверстие: " + ex.Message;
                 entry.OpeningElementId = string.Empty;
-                diagnostics.Add("Исключение при создании/заполнении отверстия: " + ex);
+                diagnostics.Insert(0, "Исключение при создании/заполнении отверстия: " + ex);
             }
             finally
             {
