@@ -50,12 +50,16 @@
       <Version>2019.2.1</Version>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="ClosedXML">
-      <Version>0.87.1</Version>
-    </PackageReference>
     <PackageReference Include="DocumentFormat.OpenXml">
       <Version>2.5.0</Version>
     </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Библиотека ФСК: переименованная сборка ClosedXML 0.80.0.0 под OpenXml 2.5.5631.0. -->
+    <Reference Include="ClosedXMLFSK">
+      <HintPath>lib\ClosedXMLFSK.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
     <Compile Include="App.cs" />

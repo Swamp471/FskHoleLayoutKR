@@ -23,7 +23,7 @@ Copy-Item -Path $dll -Destination $RevitAddinsPath -Force
 # Зависимости, которые должны лежать рядом с плагином.
 # RevitAPI/RevitAPIUI/AdWindows не копируем — их загружает сам Revit.
 $dependencyNames = @(
-    'ClosedXML.dll',
+    'ClosedXMLFSK.dll',
     'DocumentFormat.OpenXml.dll'
 )
 
