@@ -62,29 +62,61 @@ namespace FskHoleLayoutKR.Views
             }
             else
             {
-                AddDimensionalRow(MappingDefaults.Height);
-                AddDimensionalRow(MappingDefaults.Width);
+                AddDimensionalRow(MappingDefaults.Height, MappingDefaults.HeightKeyword);
+                AddDimensionalRow(MappingDefaults.Width, MappingDefaults.WidthKeyword);
                 AddOtherRow();
             }
         }
 
         public List<ParameterMappingRow> Mappings { get; private set; }
 
-        private static ParameterOption FindByName(
-            IEnumerable<ParameterOption> options, string name)
+        /// <summary>
+        /// Ищет параметр для значения по умолчанию: сначала точное совпадение
+        /// с ДСК1_Высота / ДСК1_Ширина, затем имя, содержащее это полное имя,
+        /// затем имя, содержащее ключевое слово «Высота» / «Ширина».
+        /// </summary>
+        private static ParameterOption FindDefaultOption(
+            IEnumerable<ParameterOption> options,
+            string preferredName,
+            string keyword)
         {
-            return options.FirstOrDefault(
-                p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+            List<ParameterOption> available = (options ?? Enumerable.Empty<ParameterOption>())
+                .Where(p => p != null && !string.IsNullOrWhiteSpace(p.Name))
+                .ToList();
+
+            ParameterOption exact = available.FirstOrDefault(
+                p => string.Equals(p.Name, preferredName, StringComparison.OrdinalIgnoreCase));
+            if (exact != null)
+                return exact;
+
+            ParameterOption containsPreferredName = available
+                .Where(p => p.Name.IndexOf(preferredName, StringComparison.OrdinalIgnoreCase) >= 0)
+                .OrderBy(p => p.Name.Length)
+                .FirstOrDefault();
+            if (containsPreferredName != null)
+                return containsPreferredName;
+
+            if (!string.IsNullOrWhiteSpace(keyword))
+            {
+                ParameterOption containsKeyword = available
+                    .Where(p => p.Name.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0)
+                    .OrderBy(p => p.Name.Length)
+                    .FirstOrDefault();
+                if (containsKeyword != null)
+                    return containsKeyword;
+            }
+
+            return available.FirstOrDefault();
         }
 
-        private void AddDimensionalRow(string preferredName)
+        private void AddDimensionalRow(string preferredName, string keyword)
         {
             var row = new ParameterMappingRow(true, "Габариты", _sourceOptions, _targetOptions);
 
-            ParameterOption source = FindByName(_sourceOptions, preferredName) ?? _sourceOptions.FirstOrDefault();
+            ParameterOption source = FindDefaultOption(_sourceOptions, preferredName, keyword);
             row.SourceParameter = source == null ? null : source.Name;
 
-            var target = FindByName(row.TargetParameters, preferredName) ?? row.TargetParameters.FirstOrDefault();
+            ParameterOption target = FindDefaultOption(row.TargetParameters, preferredName, keyword);
             row.TargetParameter = target == null ? null : target.Name;
 
             _dimensionalRows.Add(row);
@@ -137,8 +169,8 @@ namespace FskHoleLayoutKR.Views
 
             if (_dimensionalRows.Count == 0)
             {
-                AddDimensionalRow(MappingDefaults.Height);
-                AddDimensionalRow(MappingDefaults.Width);
+                AddDimensionalRow(MappingDefaults.Height, MappingDefaults.HeightKeyword);
+                AddDimensionalRow(MappingDefaults.Width, MappingDefaults.WidthKeyword);
             }
 
             if (_otherRows.Count == 0)

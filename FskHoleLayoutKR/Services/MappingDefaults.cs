@@ -8,6 +8,13 @@ namespace FskHoleLayoutKR.Services
         public const string Height = "ДСК1_Высота";
         public const string Width = "ДСК1_Ширина";
 
+        /// <summary>
+        /// Ключевые слова для поиска габаритного параметра, если точного
+        /// имени ДСК1_Высота / ДСК1_Ширина в семействе нет.
+        /// </summary>
+        public const string HeightKeyword = "Высота";
+        public const string WidthKeyword = "Ширина";
+
         public const double SearchRadiusMm = 500.0;
 
         /// <summary>
