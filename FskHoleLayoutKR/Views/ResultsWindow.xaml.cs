@@ -75,10 +75,11 @@ namespace FskHoleLayoutKR.Views
 
             string trimmed = name.Trim();
 
-            // Убираем только расширение .rvt в конце строки, не затрагивая точки
-            // в имени (например, «Ив-7.3_ВК_02-Кр_С01»).
-            if (trimmed.EndsWith(".rvt", StringComparison.OrdinalIgnoreCase))
-                return trimmed.Substring(0, trimmed.Length - 4);
+            // Отбрасываем всё начиная с «.rvt» включительно до конца строки,
+            // не затрагивая точки в самом имени (например, «Ив-7.3_ВК_02-Кр_С01»).
+            int extensionIndex = trimmed.IndexOf(".rvt", StringComparison.OrdinalIgnoreCase);
+            if (extensionIndex >= 0)
+                return trimmed.Substring(0, extensionIndex);
 
             return trimmed;
         }
