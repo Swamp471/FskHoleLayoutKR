@@ -646,14 +646,28 @@ private static bool ValidateInternalTargets(
             if (document == null || string.IsNullOrWhiteSpace(name))
                 return false;
 
-            foreach (Definition definition in document.ParameterBindings)
+            // BindingMap нельзя перебирать через foreach (он отдаёт Binding, а не Definition) —
+            // используем штатный итератор, у которого Key — это Definition.
+            try
             {
-                if (definition != null &&
-                    string.Equals(definition.Name, name,
-                        StringComparison.OrdinalIgnoreCase))
+                DefinitionBindingMapIterator iterator =
+                    document.ParameterBindings.ForwardIterator();
+                iterator.Reset();
+
+                while (iterator.MoveNext())
                 {
-                    return true;
+                    Definition definition = iterator.Key;
+                    if (definition != null &&
+                        string.Equals(definition.Name, name,
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
                 }
+            }
+            catch (Exception)
+            {
+                // Не блокируем обработку из-за проблем чтения привязок проекта.
             }
 
             return false;
