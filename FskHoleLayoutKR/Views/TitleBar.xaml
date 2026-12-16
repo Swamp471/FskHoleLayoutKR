@@ -15,15 +15,15 @@
     <Border x:Name="HeaderBorder"
             Background="White"
             BorderBrush="#ABADB3"
-            BorderThickness="0,0,0,1"
+            BorderThickness="1"
             Padding="14,0"
             MouseLeftButtonDown="Header_MouseLeftButtonDown">
         <Border.Style>
             <Style TargetType="Border">
-                <Setter Property="CornerRadius" Value="0" />
+                <Setter Property="CornerRadius" Value="10,10,0,0" />
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
-                        <Setter Property="CornerRadius" Value="0" />
+                        <Setter Property="CornerRadius" Value="10,10,0,0" />
                     </DataTrigger>
                 </Style.Triggers>
             </Style>

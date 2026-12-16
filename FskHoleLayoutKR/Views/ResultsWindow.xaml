@@ -140,13 +140,13 @@
             </Grid>
         </Border>
 
-        <Border Grid.Row="2" Background="White" Padding="20,12" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="0,1,0,0">
+        <Border Grid.Row="2" Background="White" Padding="20,12" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1">
             <Border.Style>
                 <Style TargetType="Border">
-                    <Setter Property="CornerRadius" Value="0" />
+                    <Setter Property="CornerRadius" Value="0,0,10,0" />
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
-                            <Setter Property="CornerRadius" Value="0" />
+                            <Setter Property="CornerRadius" Value="0,0,10,0" />
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>
