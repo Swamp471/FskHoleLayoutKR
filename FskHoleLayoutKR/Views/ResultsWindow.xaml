@@ -9,7 +9,7 @@
         ShowInTaskbar="False"
         WindowStyle="None"
         AllowsTransparency="True"
-        ResizeMode="NoResize"
+        ResizeMode="CanResizeWithGrip"
         Background="Transparent"
         FontFamily="Segoe UI"
         BorderBrush="#ABADB3" BorderThickness="1">
@@ -72,7 +72,7 @@
 
     </Window.Resources>
 
-    <Border Padding="5" CornerRadius="10" Background="White"
+    <Border Padding="5" CornerRadius="10 10 0 10" Background="White"
             BorderThickness="2" BorderBrush="#ABADB3" SnapsToDevicePixels="True">
         <Grid>
         <Grid.RowDefinitions>

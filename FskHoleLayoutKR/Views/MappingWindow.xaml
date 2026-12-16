@@ -3,13 +3,13 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:FskHoleLayoutKR.Views"
         Title="Сопоставление параметров"
-        SizeToContent="WidthAndHeight"
+        SizeToContent="Height" Width="900"
         MinWidth="860" MinHeight="420" MaxHeight="860"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         WindowStyle="None"
         AllowsTransparency="True"
-        ResizeMode="NoResize"
+        ResizeMode="CanResizeWithGrip"
         Loaded="Window_Loaded"
         Background="Transparent"
         FontFamily="Segoe UI"
@@ -212,7 +212,7 @@
         </Style>
     </Window.Resources>
 
-    <Border Padding="5" CornerRadius="10" Background="White"
+    <Border Padding="5" CornerRadius="10 10 0 10" Background="White"
             BorderThickness="2" BorderBrush="#ABADB3" SnapsToDevicePixels="True">
         <Grid>
         <Grid.RowDefinitions>
