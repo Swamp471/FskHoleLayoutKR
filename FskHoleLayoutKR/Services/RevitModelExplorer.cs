@@ -46,7 +46,7 @@ namespace FskHoleLayoutKR.Services
                 .OfClass(typeof(RevitLinkInstance))
                 .Cast<RevitLinkInstance>())
             {
-                string name = link.Name ?? string.Empty;
+                string name = TrimRvtSuffix(link.Name ?? string.Empty);
                 string section = SectionMarkers.FirstOrDefault(
                     m => name.IndexOf(m, StringComparison.OrdinalIgnoreCase) >= 0);
 
@@ -546,6 +546,18 @@ namespace FskHoleLayoutKR.Services
         {
             return symbolName.IndexOf("в плите", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    symbolName.IndexOf("в стене", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary>
+        /// Убирает из имени связанной модели расширение .rvt и всё, что после него.
+        /// </summary>
+        private static string TrimRvtSuffix(string name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return name;
+
+            int index = name.IndexOf(".rvt", StringComparison.OrdinalIgnoreCase);
+            return index < 0 ? name : name.Substring(0, index).TrimEnd();
         }
 
         private static string TryGetPath(Document activeDoc, RevitLinkInstance link)
