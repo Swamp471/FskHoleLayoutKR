@@ -11,12 +11,13 @@
         AllowsTransparency="True"
         ResizeMode="NoResize"
         Background="Transparent"
-        FontFamily="Segoe UI">
+        FontFamily="Segoe UI"
+        BorderBrush="#ABADB3" BorderThickness="1">
     <Window.Resources>
         <SolidColorBrush x:Key="AccentBrush" Color="#F25A22" />
         <SolidColorBrush x:Key="AccentDarkBrush" Color="#D94D18" />
         <SolidColorBrush x:Key="AccentSoftBrush" Color="#FFF3EE" />
-        <SolidColorBrush x:Key="BorderBrushSoft" Color="#E4E4E4" />
+        <SolidColorBrush x:Key="BorderBrushSoft" Color="#ABADB3" />
 
         <Style x:Key="ContentAccentButton" TargetType="Button">
             <Setter Property="Background" Value="White" />
@@ -71,7 +72,8 @@
 
     </Window.Resources>
 
-    <Grid>
+    <Border BorderBrush="#ABADB3" BorderThickness="1" CornerRadius="12" SnapsToDevicePixels="True">
+        <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -106,8 +108,9 @@
                       SelectionMode="Single"
                       CanUserSortColumns="True"
                       GridLinesVisibility="Horizontal"
-                      HorizontalGridLinesBrush="#EFEFEF"
-                      BorderThickness="0"
+                      HorizontalGridLinesBrush="#ABADB3"
+                      BorderBrush="#ABADB3"
+                      BorderThickness="1"
                       Background="White"
                       RowBackground="White"
                       RowHeight="30"
@@ -170,5 +173,6 @@
                         Click="ExportButton_Click" />
             </Grid>
         </Border>
-    </Grid>
+        </Grid>
+    </Border>
 </Window>

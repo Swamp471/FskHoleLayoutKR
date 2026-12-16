@@ -12,14 +12,15 @@
         ResizeMode="NoResize"
         Loaded="Window_Loaded"
         Background="Transparent"
-        FontFamily="Segoe UI">
+        FontFamily="Segoe UI"
+        BorderBrush="#ABADB3" BorderThickness="1">
 
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
         <SolidColorBrush x:Key="AccentBrush" Color="#F25A22" />
         <SolidColorBrush x:Key="AccentDarkBrush" Color="#D94D18" />
         <SolidColorBrush x:Key="AccentSoftBrush" Color="#FFF3EE" />
-        <SolidColorBrush x:Key="BorderBrushSoft" Color="#E4E4E4" />
+        <SolidColorBrush x:Key="BorderBrushSoft" Color="#ABADB3" />
         <SolidColorBrush x:Key="TextMutedBrush" Color="#6B6B6B" />
 
         <Style x:Key="CardBorder" TargetType="Border">
@@ -32,7 +33,7 @@
 
         <Style x:Key="TaskCardBorder" TargetType="Border">
             <Setter Property="Background" Value="White" />
-            <Setter Property="BorderBrush" Value="#EDEDED" />
+            <Setter Property="BorderBrush" Value="#ABADB3" />
             <Setter Property="BorderThickness" Value="0,0,0,1" />
             <Setter Property="Padding" Value="8,6" />
         </Style>
@@ -40,7 +41,7 @@
         <Style TargetType="ComboBox">
             <Setter Property="Height" Value="30" />
             <Setter Property="Background" Value="White" />
-            <Setter Property="BorderBrush" Value="#D8D8D8" />
+            <Setter Property="BorderBrush" Value="#ABADB3" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="10,0" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -94,7 +95,7 @@
                                    PopupAnimation="Fade"
                                    IsOpen="{TemplateBinding IsDropDownOpen}">
                                 <Border Background="White"
-                                        BorderBrush="#D8D8D8"
+                                        BorderBrush="#ABADB3"
                                         BorderThickness="1"
                                         CornerRadius="6"
                                         Padding="4"
@@ -204,7 +205,8 @@
         </Style>
     </Window.Resources>
 
-    <Grid>
+    <Border BorderBrush="#ABADB3" BorderThickness="1" CornerRadius="12" SnapsToDevicePixels="True">
+        <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -345,7 +347,7 @@
                                    Foreground="{StaticResource TextMutedBrush}"
                                    TextWrapping="Wrap"
                                    Text="Эти параметры заполняются автоматически при обработке задания и не участвуют в ручном сопоставлении." />
-                        <Border BorderBrush="#EFEFEF" BorderThickness="1" CornerRadius="6" Padding="10" Background="#FCFCFC">
+                        <Border BorderBrush="#ABADB3" BorderThickness="1" CornerRadius="6" Padding="10" Background="#FCFCFC">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="270" />
@@ -401,5 +403,6 @@
                         Click="OkButton_Click" />
             </StackPanel>
         </Border>
-    </Grid>
+        </Grid>
+    </Border>
 </Window>
