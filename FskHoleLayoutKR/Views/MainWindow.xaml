@@ -229,7 +229,7 @@
                 <StackPanel>
                     <TextBlock Margin="0,0,0,6" FontWeight="SemiBold" Foreground="#333333"
                                Text="Модель с заданиями ОВиВК" />
-                    <ComboBox x:Name="LinkedModelCombo" Width="440" HorizontalAlignment="Left" />
+                    <ComboBox x:Name="LinkedModelCombo" Width="264" HorizontalAlignment="Left" />
                 </StackPanel>
             </Border>
 
