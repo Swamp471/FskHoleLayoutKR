@@ -11,8 +11,7 @@
         AllowsTransparency="True"
         ResizeMode="CanResizeWithGrip"
         Background="Transparent"
-        FontFamily="Segoe UI"
-        BorderBrush="#ABADB3" BorderThickness="1">
+        FontFamily="Segoe UI">
     <Window.Resources>
         <SolidColorBrush x:Key="AccentBrush" Color="#F25A22" />
         <SolidColorBrush x:Key="AccentDarkBrush" Color="#D94D18" />
