@@ -27,6 +27,8 @@ namespace FskHoleLayoutKR.Views
 
         public string ModelName { get; private set; }
 
+        public string DllVersion { get; private set; }
+
         public MainWindow(
             IEnumerable<LinkedModelInfo> linkedModels,
             IEnumerable<FamilyOption> taskSymbols,
@@ -35,6 +37,7 @@ namespace FskHoleLayoutKR.Views
         {
             InitializeComponent();
 
+            DllVersion = "ver. " + typeof(App).Assembly.GetName().Version;
             ModelName = string.IsNullOrWhiteSpace(modelName) ? "—" : modelName;
             HeaderBar.ModelName = ModelName;
 

@@ -396,13 +396,18 @@
                     </Style.Triggers>
                 </Style>
             </Border.Style>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Width="200" Height="36"
-                        Style="{StaticResource ContentAccentButton}"
-                        IsDefault="True"
-                        Content="Запустить обработку"
-                        Click="OkButton_Click" />
-            </StackPanel>
+            <Grid>
+                <TextBlock HorizontalAlignment="Left" VerticalAlignment="Center"
+                           FontSize="11" Foreground="{StaticResource TextMutedBrush}"
+                           Text="{Binding DllVersion}" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Width="200" Height="36"
+                            Style="{StaticResource ContentAccentButton}"
+                            IsDefault="True"
+                            Content="Запустить обработку"
+                            Click="OkButton_Click" />
+                </StackPanel>
+            </Grid>
         </Border>
         </Grid>
     </Border>
