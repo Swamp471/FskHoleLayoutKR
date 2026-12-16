@@ -12,19 +12,16 @@ if (-not (Test-Path $AssemblyInfoPath)) {
 }
 
 $content = [System.IO.File]::ReadAllText($AssemblyInfoPath, [System.Text.Encoding]::UTF8)
-$match = [regex]::Match($content, 'AssemblyVersion\("(\d+)\.(\d+)\.(\d+)\.(\d+)"\)')
+$match = [regex]::Match($content, 'AssemblyFileVersion\("(\d+)\.(\d+)\.(\d+)\.(\d+)"\)')
 if (-not $match.Success) {
-    throw "AssemblyVersion not found in: $AssemblyInfoPath"
+    throw "AssemblyFileVersion not found in: $AssemblyInfoPath"
 }
 
 $revision = [int]$match.Groups[4].Value + 1
 $newVersion = '{0}.{1}.{2}.{3}' -f $match.Groups[1].Value, $match.Groups[2].Value, $match.Groups[3].Value, $revision
 
-$content = [regex]::Replace(
-    $content,
-    'AssemblyVersion\("\d+\.\d+\.\d+\.\d+"\)',
-    ('AssemblyVersion("' + $newVersion + '")')
-)
+# AssemblyVersion остаётся фиксированным: смена identity сборки ломает загрузку
+# WPF-ресурсов в Add-In Manager, если в сессии Revit уже загружена прежняя версия.
 $content = [regex]::Replace(
     $content,
     'AssemblyFileVersion\("\d+\.\d+\.\d+\.\d+"\)',

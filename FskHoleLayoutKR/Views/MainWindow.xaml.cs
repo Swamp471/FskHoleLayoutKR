@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows;
@@ -37,7 +38,7 @@ namespace FskHoleLayoutKR.Views
         {
             InitializeComponent();
 
-            DllVersion = "ver. " + typeof(App).Assembly.GetName().Version;
+            DllVersion = "ver. " + FileVersionInfo.GetVersionInfo(typeof(App).Assembly.Location).FileVersion;
             ModelName = string.IsNullOrWhiteSpace(modelName) ? "—" : modelName;
             HeaderBar.ModelName = ModelName;
 
