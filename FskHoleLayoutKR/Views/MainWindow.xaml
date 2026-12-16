@@ -205,7 +205,8 @@
         </Style>
     </Window.Resources>
 
-    <Border BorderBrush="#ABADB3" BorderThickness="1" CornerRadius="0" SnapsToDevicePixels="True">
+    <Border Padding="5" CornerRadius="10" Background="White"
+            BorderThickness="2" BorderBrush="#ABADB3" SnapsToDevicePixels="True">
         <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
