@@ -20,7 +20,7 @@
             MouseLeftButtonDown="Header_MouseLeftButtonDown">
         <Border.Style>
             <Style TargetType="Border">
-                <Setter Property="CornerRadius" Value="12,12,0,0" />
+                <Setter Property="CornerRadius" Value="0" />
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
                         <Setter Property="CornerRadius" Value="0" />
