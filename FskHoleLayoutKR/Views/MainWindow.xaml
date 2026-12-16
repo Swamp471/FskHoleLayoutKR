@@ -338,7 +338,7 @@
 
             <Border Style="{StaticResource CardBorder}" Margin="0,12,0,0">
                 <Expander Header="Внутренний мэппинг — как записываются параметры из ТЗ"
-                          IsExpanded="True"
+                          IsExpanded="False"
                           Foreground="#333333"
                           FontWeight="SemiBold">
                     <StackPanel Margin="2,10,2,0">
