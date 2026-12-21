@@ -187,7 +187,7 @@ namespace FskHoleLayoutKR.Services
                     TaskElementId = taskInstance.Id.IntegerValue.ToString(CultureInfo.InvariantCulture),
                     Identifier = taskInstance.UniqueId ?? string.Empty,
                     Section = section,
-                    OpeningType = GetTaskTypeName(taskInstance),
+                    OpeningType = string.Empty,
                     OpeningElementId = string.Empty,
                     Status = ProcessingStatus.Success,
                     Reason = string.Empty
@@ -287,16 +287,6 @@ namespace FskHoleLayoutKR.Services
                 return;
             }
 
-            string hostError;
-            OpeningHostType hostType = ResolveHostType(taskInstance, out hostError);
-            if (hostType == OpeningHostType.Undefined)
-            {
-                entry.Status = ProcessingStatus.UndefinedHostType;
-                entry.Reason = hostError;
-                diagnostics.Insert(0, "Этап: определение типа конструкции.");
-                return;
-            }
-
             XYZ point;
             double rotation;
             if (!TryGetTaskPoint(taskInstance, transform, out point, out rotation))
@@ -336,7 +326,7 @@ namespace FskHoleLayoutKR.Services
 
             string matchError;
             string hostDetails;
-            HostMatch match = FindHost(activeDoc, point, hostType, searchRadiusFeet, out matchError, out hostDetails);
+            HostMatch match = FindHost(activeDoc, point, searchRadiusFeet, out matchError, out hostDetails);
             if (match == null)
             {
                 entry.Status = ProcessingStatus.HostNotFound;
@@ -349,10 +339,13 @@ namespace FskHoleLayoutKR.Services
                 return;
             }
 
+            OpeningHostType hostType = match.HostType;
+            entry.OpeningType = GetHostTypeDisplayName(hostType);
+
             diagnostics.Add(string.Format(
                 CultureInfo.CurrentCulture,
                 "Найдена основа: {0}; Id {1}; расстояние до грани {2:0.0} мм; в плане {3:0.0} мм.",
-                hostType,
+                GetHostName(hostType),
                 match.Element.Id.IntegerValue,
                 match.FaceDistance / FeetPerMm,
                 match.PlanDistance / FeetPerMm));
@@ -497,56 +490,16 @@ namespace FskHoleLayoutKR.Services
             }
         }
 
-        private static OpeningHostType ResolveHostType(
-            FamilyInstance taskInstance,
-            out string error)
+        private static string GetHostTypeDisplayName(OpeningHostType hostType)
         {
-            error = string.Empty;
-
-            string typeName = taskInstance.Symbol == null
-                ? string.Empty
-                : (taskInstance.Symbol.Name ?? string.Empty);
-
-            bool nameSaysFloor = Contains(typeName, "в плите");
-            bool nameSaysWall = Contains(typeName, "в стене");
-
-            bool floorParameter = IsYes(taskInstance, "В плите", "плит");
-            bool wallParameter = IsYes(taskInstance, "В стене", "стен");
-
-            bool floor = nameSaysFloor && floorParameter;
-            bool wall = nameSaysWall && wallParameter;
-
-            if (floor && !wall)
-                return OpeningHostType.Floor;
-
-            if (wall && !floor)
-                return OpeningHostType.Wall;
-
-            var reason = new List<string>();
-            if (!nameSaysFloor && !nameSaysWall)
-                reason.Add("в наименовании типоразмера нет подстроки «в плите» или «в стене»");
-            if (nameSaysFloor && !floorParameter)
-                reason.Add("параметр «В плите» не равен «Да»");
-            if (nameSaysWall && !wallParameter)
-                reason.Add("параметр «В стене» не равен «Да»");
-
-            error = "Не удалось определить тип конструкции: " +
-                    (reason.Count == 0 ? "противоречивые параметры" : string.Join("; ", reason)) + ".";
-            return OpeningHostType.Undefined;
+            return hostType == OpeningHostType.Wall
+                ? "Отверстие в стене"
+                : "Отверстие в плите";
         }
 
-        private static string GetTaskTypeName(FamilyInstance taskInstance)
+        private static string GetHostName(OpeningHostType hostType)
         {
-            string symbolName = taskInstance.Symbol == null
-                ? string.Empty
-                : (taskInstance.Symbol.Name ?? string.Empty);
-
-            if (Contains(symbolName, "в плите"))
-                return "Отверстие в плите";
-            if (Contains(symbolName, "в стене"))
-                return "Отверстие в стене";
-
-            return string.IsNullOrEmpty(symbolName) ? "Отверстие" : symbolName;
+            return hostType == OpeningHostType.Wall ? "стена" : "плита";
         }
 
         private static bool TryGetTaskPoint(
@@ -1005,6 +958,7 @@ namespace FskHoleLayoutKR.Services
             return new HostMatch
             {
                 Element = element,
+                HostType = OpeningHostType.Wall,
                 Reference = projection.Reference,
                 FacePoint = projection.Point,
                 Direction = projection.Direction,
@@ -1057,6 +1011,7 @@ namespace FskHoleLayoutKR.Services
             return new HostMatch
             {
                 Element = element,
+                HostType = OpeningHostType.Floor,
                 Reference = projection.Reference,
                 FacePoint = projection.Point,
                 Direction = projection.Direction,
@@ -1071,7 +1026,6 @@ namespace FskHoleLayoutKR.Services
         private static HostMatch FindHost(
             Document document,
             XYZ point,
-            OpeningHostType hostType,
             double searchRadiusFeet,
             out string reason,
             out string details)
@@ -1079,13 +1033,9 @@ namespace FskHoleLayoutKR.Services
             reason = string.Empty;
             details = string.Empty;
 
-            BuiltInCategory category = hostType == OpeningHostType.Floor
-                ? BuiltInCategory.OST_Floors
-                : BuiltInCategory.OST_Walls;
-
             // Быстрый отсев средствами Revit: в выборку попадают только элементы,
             // габаритная рамка которых пересекает куб «радиус поиска» вокруг точки задания.
-            // Для плит куб тоже ограничивает высоту: плита дальше 100 мм по Z не рассматривается.
+            // Ищем одновременно и стены, и плиты — ближайшая конструкция становится основой.
             double margin = searchRadiusFeet + HostContainmentTolerance;
             var outline = new Outline(
                 new XYZ(point.X - margin, point.Y - margin, point.Z - margin),
@@ -1095,31 +1045,38 @@ namespace FskHoleLayoutKR.Services
             var nearby = new List<HostMatch>();
             bool anyElement = false;
 
-            FilteredElementCollector collector = new FilteredElementCollector(document)
-                .OfCategory(category)
-                .WhereElementIsNotElementType()
-                .WherePasses(new BoundingBoxIntersectsFilter(outline));
-
-            foreach (Element element in collector)
+            foreach (OpeningHostType hostType in new[] { OpeningHostType.Wall, OpeningHostType.Floor })
             {
-                anyElement = true;
+                BuiltInCategory category = hostType == OpeningHostType.Wall
+                    ? BuiltInCategory.OST_Walls
+                    : BuiltInCategory.OST_Floors;
 
-                HostMatch match = hostType == OpeningHostType.Wall
-                    ? BuildWallMatch(element, point, searchRadiusFeet)
-                    : BuildFloorMatch(element, point, searchRadiusFeet);
+                FilteredElementCollector collector = new FilteredElementCollector(document)
+                    .OfCategory(category)
+                    .WhereElementIsNotElementType()
+                    .WherePasses(new BoundingBoxIntersectsFilter(outline));
 
-                if (match == null)
-                    continue;
+                foreach (Element element in collector)
+                {
+                    anyElement = true;
 
-                // Для стены проекция точки на грань не должна «уезжать» дальше лимита поиска.
-                // У плиты ограничение по Z уже проверено при построении совпадения.
-                if (hostType == OpeningHostType.Wall && match.FaceDistance > searchRadiusFeet)
-                    continue;
+                    HostMatch match = hostType == OpeningHostType.Wall
+                        ? BuildWallMatch(element, point, searchRadiusFeet)
+                        : BuildFloorMatch(element, point, searchRadiusFeet);
 
-                if (match.IsContained)
-                    contained.Add(match);
-                else if (match.PlanDistance <= searchRadiusFeet)
-                    nearby.Add(match);
+                    if (match == null)
+                        continue;
+
+                    // Для стены проекция точки на грань не должна «уезжать» дальше лимита поиска.
+                    // У плиты ограничение по Z уже проверено при построении совпадения.
+                    if (hostType == OpeningHostType.Wall && match.FaceDistance > searchRadiusFeet)
+                        continue;
+
+                    if (match.IsContained)
+                        contained.Add(match);
+                    else if (match.PlanDistance <= searchRadiusFeet)
+                        nearby.Add(match);
+                }
             }
 
             HostMatch best = null;
@@ -1128,52 +1085,46 @@ namespace FskHoleLayoutKR.Services
             {
                 best = contained
                     .OrderBy(candidate => candidate.FaceDistance)
+                    .ThenBy(candidate => candidate.HostType == OpeningHostType.Wall ? 0 : 1)
                     .ThenBy(candidate => candidate.Volume)
                     .First();
             }
             else if (nearby.Count > 0)
             {
                 best = nearby
-                    .OrderBy(candidate => candidate.PlanDistance)
-                    .ThenBy(candidate => candidate.FaceDistance)
+                    .OrderBy(candidate => candidate.FaceDistance)
+                    .ThenBy(candidate => candidate.HostType == OpeningHostType.Wall ? 0 : 1)
+                    .ThenBy(candidate => candidate.PlanDistance)
+                    .ThenBy(candidate => candidate.Volume)
                     .First();
             }
 
             if (best != null)
                 return best;
 
-            string hostName = hostType == OpeningHostType.Floor ? "плита перекрытия" : "стена";
             reason = anyElement
                 ? string.Format(
                     CultureInfo.CurrentCulture,
-                    "Точка задания не попадает на грань конструкции «{0}» в радиусе {1:0} мм.",
-                    hostName,
+                    "Точка задания не попадает на грань стены или плиты перекрытия в радиусе {0:0} мм.",
                     searchRadiusFeet / FeetPerMm)
                 : string.Format(
                     CultureInfo.CurrentCulture,
-                    "В радиусе {0:0} мм не найдена конструкция «{1}».",
-                    searchRadiusFeet / FeetPerMm,
-                    hostName);
+                    "В радиусе {0:0} мм не найдена стена или плита перекрытия.",
+                    searchRadiusFeet / FeetPerMm);
 
-            details = BuildHostNotFoundDetails(document, hostType, point);
+            details = BuildHostNotFoundDetails(document, point);
             return null;
         }
 
         /// <summary>
         /// Диагностика для отчёта: координаты точки задания в активной модели
-        /// и фактическое расстояние до ближайшей конструкции нужной категории.
+        /// и фактическое расстояние до ближайшей стены или плиты.
         /// Помогает отличить ограничение радиуса 100 мм от ошибки координат/связи.
         /// </summary>
         private static string BuildHostNotFoundDetails(
             Document document,
-            OpeningHostType hostType,
             XYZ point)
         {
-            string hostName = hostType == OpeningHostType.Floor ? "плита" : "стена";
-            BuiltInCategory category = hostType == OpeningHostType.Floor
-                ? BuiltInCategory.OST_Floors
-                : BuiltInCategory.OST_Walls;
-
             string pointText = string.Format(
                 CultureInfo.CurrentCulture,
                 "Точка задания в активной модели: X={0:0} мм, Y={1:0} мм, Z={2:0} мм.",
@@ -1190,26 +1141,35 @@ namespace FskHoleLayoutKR.Services
                     new XYZ(point.X + margin, point.Y + margin, point.Z + margin));
 
                 Element nearest = null;
+                OpeningHostType nearestType = OpeningHostType.Wall;
                 double nearestDistance = double.MaxValue;
 
                 try
                 {
-                    FilteredElementCollector collector = new FilteredElementCollector(document)
-                        .OfCategory(category)
-                        .WhereElementIsNotElementType()
-                        .WherePasses(new BoundingBoxIntersectsFilter(outline));
-
-                    foreach (Element element in collector)
+                    foreach (OpeningHostType hostType in new[] { OpeningHostType.Wall, OpeningHostType.Floor })
                     {
-                        BoundingBoxXYZ bounds = GetWorldBoundingBox(element);
-                        if (bounds == null)
-                            continue;
+                        BuiltInCategory category = hostType == OpeningHostType.Wall
+                            ? BuiltInCategory.OST_Walls
+                            : BuiltInCategory.OST_Floors;
 
-                        double distance = DistanceToBox(point, bounds);
-                        if (distance < nearestDistance)
+                        FilteredElementCollector collector = new FilteredElementCollector(document)
+                            .OfCategory(category)
+                            .WhereElementIsNotElementType()
+                            .WherePasses(new BoundingBoxIntersectsFilter(outline));
+
+                        foreach (Element element in collector)
                         {
-                            nearestDistance = distance;
-                            nearest = element;
+                            BoundingBoxXYZ bounds = GetWorldBoundingBox(element);
+                            if (bounds == null)
+                                continue;
+
+                            double distance = DistanceToBox(point, bounds);
+                            if (distance < nearestDistance)
+                            {
+                                nearestDistance = distance;
+                                nearest = element;
+                                nearestType = hostType;
+                            }
                         }
                     }
                 }
@@ -1220,6 +1180,7 @@ namespace FskHoleLayoutKR.Services
 
                 if (nearest != null)
                 {
+                    string hostName = GetHostName(nearestType);
                     string nearestText = nearestDistance <= HostContainmentTolerance
                         ? string.Format(
                             CultureInfo.CurrentCulture,
@@ -1238,8 +1199,7 @@ namespace FskHoleLayoutKR.Services
 
             return pointText + " " + string.Format(
                 CultureInfo.CurrentCulture,
-                "Конструкций «{0}» в радиусе 100 м от точки не найдено.",
-                hostName);
+                "Стен и плит в радиусе 100 м от точки не найдено.");
         }
 
         private static double GetHalfWidth(Element element)
@@ -1473,61 +1433,6 @@ namespace FskHoleLayoutKR.Services
             return (sourceModelName ?? string.Empty).Trim() +
                    "\u0001" +
                    (uniqueId ?? string.Empty).Trim();
-        }
-
-        private static bool IsYes(FamilyInstance instance, string exactName, string keyword)
-        {
-            Parameter parameter = FindParameter(instance, exactName);
-            if (parameter == null)
-                parameter = FindParameterByKeyword(instance, keyword);
-
-            return parameter != null && IsTruthy(parameter);
-        }
-
-        private static bool IsTruthy(Parameter parameter)
-        {
-            if (parameter == null)
-                return false;
-
-            switch (parameter.StorageType)
-            {
-                case StorageType.Integer:
-                    return parameter.AsInteger() != 0;
-
-                case StorageType.Double:
-                    return Math.Abs(parameter.AsDouble()) > 1e-9;
-
-                case StorageType.String:
-                    string text = parameter.AsString();
-                    return string.Equals(text, "Да", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(text, "Yes", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(text, "True", StringComparison.OrdinalIgnoreCase) ||
-                           text == "1";
-
-                default:
-                    return false;
-            }
-        }
-
-        private static Parameter FindParameterByKeyword(Element element, string keyword)
-        {
-            if (element == null || string.IsNullOrEmpty(keyword))
-                return null;
-
-            foreach (Parameter parameter in element.Parameters)
-            {
-                if (parameter.Definition == null)
-                    continue;
-
-                string name = parameter.Definition.Name;
-                if (!string.IsNullOrEmpty(name) &&
-                    name.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    return parameter;
-                }
-            }
-
-            return null;
         }
 
         private static Parameter FindParameter(Element element, string name)
@@ -2063,12 +1968,6 @@ namespace FskHoleLayoutKR.Services
             return string.Empty;
         }
 
-        private static bool Contains(string text, string value)
-        {
-            return !string.IsNullOrEmpty(text) &&
-                   text.IndexOf(value, StringComparison.OrdinalIgnoreCase) >= 0;
-        }
-
         private static double NormalizeAngle(double angle)
         {
             while (angle > Math.PI)
@@ -2156,6 +2055,9 @@ namespace FskHoleLayoutKR.Services
         {
             /// <summary>Найденная конструкция-основа.</summary>
             public Element Element { get; set; }
+
+            /// <summary>Фактический тип основы — стена или плита.</summary>
+            public OpeningHostType HostType { get; set; }
 
             /// <summary>Грань для face-based вставки.</summary>
             public Reference Reference { get; set; }
