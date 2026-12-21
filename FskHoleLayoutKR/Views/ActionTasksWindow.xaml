@@ -241,17 +241,15 @@
                         <Border Background="{StaticResource AccentBrush}" CornerRadius="6" Margin="14,0,14,0" Padding="8,7">
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="86" SharedSizeGroup="TaskIndex" />
-                                    <ColumnDefinition Width="330" SharedSizeGroup="TaskSource" />
-                                    <ColumnDefinition Width="330" SharedSizeGroup="TaskTarget" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="125" />
                                     <ColumnDefinition Width="38" />
                                     <ColumnDefinition Width="32" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" FontWeight="SemiBold" Foreground="White" Text="№" />
-                                <TextBlock Grid.Column="1" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Семейство задания ИОС" />
-                                <TextBlock Grid.Column="2" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Семейство отверстия КР" />
-                                <TextBlock Grid.Column="3" FontWeight="SemiBold" Foreground="White" Text="Параметры" />
+                                <TextBlock Grid.Column="0" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Семейство задания ИОС" />
+                                <TextBlock Grid.Column="1" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Семейство отверстия КР" />
+                                <TextBlock Grid.Column="2" FontWeight="SemiBold" Foreground="White" Text="Параметры" />
                             </Grid>
                         </Border>
 
@@ -261,38 +259,34 @@
                                     <Border Style="{StaticResource TaskCardBorder}">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="86" SharedSizeGroup="TaskIndex" />
-                                                <ColumnDefinition Width="330" SharedSizeGroup="TaskSource" />
-                                                <ColumnDefinition Width="330" SharedSizeGroup="TaskTarget" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="125" />
                                                 <ColumnDefinition Width="38" />
                                                 <ColumnDefinition Width="32" />
                                             </Grid.ColumnDefinitions>
 
-                                            <TextBlock Grid.Column="0" VerticalAlignment="Center" FontWeight="SemiBold"
-                                                       Foreground="#444444" Text="{Binding Title}" />
-
-                                            <ComboBox Grid.Column="1" Margin="0,0,8,0"
+                                            <ComboBox Grid.Column="0" Margin="0,0,8,0"
                                                       Tag="Task"
                                                       DisplayMemberPath="DisplayName"
                                                       ItemsSource="{Binding TaskSymbols, RelativeSource={RelativeSource AncestorType={x:Type local:ActionTasksWindow}}}"
                                                       SelectedItem="{Binding TaskSymbol, Mode=OneWay}"
                                                       SelectionChanged="SymbolCombo_SelectionChanged" />
 
-                                            <ComboBox Grid.Column="2" Margin="0,0,8,0"
+                                            <ComboBox Grid.Column="1" Margin="0,0,8,0"
                                                       Tag="Opening"
                                                       DisplayMemberPath="DisplayName"
                                                       ItemsSource="{Binding OpeningSymbols, RelativeSource={RelativeSource AncestorType={x:Type local:ActionTasksWindow}}}"
                                                       SelectedItem="{Binding OpeningSymbol, Mode=OneWay}"
                                                       SelectionChanged="SymbolCombo_SelectionChanged" />
 
-                                            <Button Grid.Column="3" Height="30" Margin="0,0,8,0"
+                                            <Button Grid.Column="2" Height="30" Margin="0,0,8,0"
                                                     Style="{StaticResource ContentAccentButton}"
                                                     Content="Параметры..."
                                                     Tag="{Binding}"
                                                     Click="ConfigureMapping_Click" />
 
-                                            <TextBlock Grid.Column="4" VerticalAlignment="Center"
+                                            <TextBlock Grid.Column="3" VerticalAlignment="Center"
                                                        HorizontalAlignment="Center"
                                                        FontSize="15"
                                                        ToolTip="{Binding ConfigurationText}">
@@ -309,7 +303,7 @@
                                                 </TextBlock.Style>
                                             </TextBlock>
 
-                                            <Button Grid.Column="5"
+                                            <Button Grid.Column="4"
                                                     Style="{StaticResource DeleteButton}"
                                                     Content="✕"
                                                     Tag="{Binding}"

@@ -61,10 +61,8 @@ namespace FskHoleLayoutKR.Views
                 ? "—"
                 : (string.IsNullOrWhiteSpace(action.LinkedModel.Name) ? "—" : action.LinkedModel.Name);
             HeaderBar.ModelName = modelName;
-            ActionText.Text = string.Format(
-                "{0} · Модель с заданиями ИОС: {1}",
-                action.Title,
-                action.LinkedModel == null ? "не выбрана" : action.LinkedModel.ToString());
+            ActionText.Text = "Модель с заданиями ИОС: " +
+                (action.LinkedModel == null ? "не выбрана" : action.LinkedModel.ToString());
 
             _initializing = true;
             try
