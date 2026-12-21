@@ -18,6 +18,9 @@ namespace FskHoleLayoutKR.Commands
     [Regeneration(RegenerationOption.Manual)]
     public class PlaceOpeningsCommand : IExternalCommand
     {
+        // Немодальное окно журнала должно оставаться доступным после завершения команды.
+        private static ResultsWindow _resultsWindow;
+
         public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
         {
             UIDocument uidoc = commandData.Application.ActiveUIDocument;
@@ -82,7 +85,10 @@ namespace FskHoleLayoutKR.Commands
             {
                 Owner = commandData.Application.MainWindowHandle
             };
-            resultsWindow.ShowDialog();
+
+            // Журнал открывается немодально: Revit остаётся доступным для работы.
+            _resultsWindow = resultsWindow;
+            resultsWindow.Show();
 
             return Result.Succeeded;
         }
