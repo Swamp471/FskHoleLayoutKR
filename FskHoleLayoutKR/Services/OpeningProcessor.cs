@@ -326,11 +326,14 @@ namespace FskHoleLayoutKR.Services
 
             string matchError;
             string hostDetails;
-            HostMatch match = FindHost(activeDoc, point, searchRadiusFeet, out matchError, out hostDetails);
+            HostMatch match = FindHost(
+                activeDoc, point, searchRadiusFeet,
+                out matchError, out hostDetails, out bool anyHostElement);
             if (match == null)
             {
                 entry.Status = ProcessingStatus.HostNotFound;
                 entry.Reason = matchError;
+                entry.HostMissing = !anyHostElement;
                 // Координаты точки уже выводятся в «Примечаниях» вместе с диагностикой поиска.
                 diagnostics.RemoveAt(pointDiagnosticIndex);
                 diagnostics.Insert(0, "Этап: поиск основы.");
@@ -1028,10 +1031,12 @@ namespace FskHoleLayoutKR.Services
             XYZ point,
             double searchRadiusFeet,
             out string reason,
-            out string details)
+            out string details,
+            out bool anyHostElement)
         {
             reason = string.Empty;
             details = string.Empty;
+            anyHostElement = false;
 
             // Быстрый отсев средствами Revit: в выборку попадают только элементы,
             // габаритная рамка которых пересекает куб «радиус поиска» вокруг точки задания.
@@ -1102,6 +1107,7 @@ namespace FskHoleLayoutKR.Services
             if (best != null)
                 return best;
 
+            anyHostElement = anyElement;
             reason = anyElement
                 ? string.Format(
                     CultureInfo.CurrentCulture,

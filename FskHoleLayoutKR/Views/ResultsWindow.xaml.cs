@@ -105,7 +105,7 @@ namespace FskHoleLayoutKR.Views
                 return true;
 
             var entry = item as ProcessingLogEntry;
-            return entry == null || entry.Status != ProcessingStatus.HostNotFound;
+            return entry == null || !entry.HostMissing;
         }
 
         private void ShowAllCheckBox_Changed(object sender, RoutedEventArgs e)

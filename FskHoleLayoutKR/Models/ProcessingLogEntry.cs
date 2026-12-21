@@ -26,6 +26,13 @@ namespace FskHoleLayoutKR.Models
 
         public ProcessingStatus Status { get; set; }
 
+        /// <summary>
+        /// Строка «Конструкция не найдена» именно из-за отсутствия стены/плиты
+        /// в радиусе поиска (а не из-за непопадания точки на грань найденной конструкции).
+        /// Используется фильтром «Показать весь отчёт».
+        /// </summary>
+        public bool HostMissing { get; set; }
+
         public string Reason { get; set; }
 
         /// <summary>
