@@ -12,12 +12,12 @@ namespace FskHoleLayoutKR.Models
         public List<TransferTaskSettings> Tasks { get; set; }
 
         /// <summary>
-        /// Лимит поиска конструкции зафиксирован в ТЗ — 500 мм.
+        /// Лимит поиска конструкции — 100 мм.
         /// В форму не выводится, но используется алгоритмом обработки.
         /// </summary>
         public double SearchRadiusMm
         {
-            get { return 500.0; }
+            get { return 100.0; }
         }
     }
 }

@@ -15,7 +15,7 @@ namespace FskHoleLayoutKR.Services
         public const string HeightKeyword = "Высота";
         public const string WidthKeyword = "Ширина";
 
-        public const double SearchRadiusMm = 500.0;
+        public const double SearchRadiusMm = 100.0;
 
         /// <summary>
         /// Внутренний мэппинг для идентификации отверстий при повторном запуске.

@@ -1049,7 +1049,7 @@ namespace FskHoleLayoutKR.Services
                 return null;
 
             // Расстояние именно по оси Z от точки задания до грани плиты не должно
-            // превышать лимит поиска (ТЗ, п. 5 — предварительное ограничение 500 мм).
+            // превышать лимит поиска (предварительное ограничение 100 мм).
             double verticalDistance = Math.Abs(point.Z - projection.Point.Z);
             if (verticalDistance > searchRadiusFeet)
                 return null;
@@ -1085,7 +1085,7 @@ namespace FskHoleLayoutKR.Services
 
             // Быстрый отсев средствами Revit: в выборку попадают только элементы,
             // габаритная рамка которых пересекает куб «радиус поиска» вокруг точки задания.
-            // Для плит куб тоже ограничивает высоту: плита дальше 500 мм по Z не рассматривается.
+            // Для плит куб тоже ограничивает высоту: плита дальше 100 мм по Z не рассматривается.
             double margin = searchRadiusFeet + HostContainmentTolerance;
             var outline = new Outline(
                 new XYZ(point.X - margin, point.Y - margin, point.Z - margin),
@@ -1162,7 +1162,7 @@ namespace FskHoleLayoutKR.Services
         /// <summary>
         /// Диагностика для отчёта: координаты точки задания в активной модели
         /// и фактическое расстояние до ближайшей конструкции нужной категории.
-        /// Помогает отличить ограничение радиуса 500 мм от ошибки координат/связи.
+        /// Помогает отличить ограничение радиуса 100 мм от ошибки координат/связи.
         /// </summary>
         private static string BuildHostNotFoundDetails(
             Document document,
@@ -2170,7 +2170,7 @@ namespace FskHoleLayoutKR.Services
             /// <summary>Расстояние от точки задания до точки на грани.</summary>
             public double FaceDistance { get; set; }
 
-            /// <summary>Расстояние в плане (для лимита 500 мм).</summary>
+            /// <summary>Расстояние в плане (для лимита 100 мм).</summary>
             public double PlanDistance { get; set; }
 
             /// <summary>Объём габаритной рамки — для выбора самой локальной конструкции.</summary>
