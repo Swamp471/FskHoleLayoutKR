@@ -6,7 +6,7 @@ namespace FskHoleLayoutKR.Models
     public class ProcessingLogEntry
     {
         /// <summary>
-        /// Id элемента задания в связанной модели ОВиВК.
+        /// Id элемента задания в связанной модели ИОС.
         /// </summary>
         public string TaskElementId { get; set; }
 

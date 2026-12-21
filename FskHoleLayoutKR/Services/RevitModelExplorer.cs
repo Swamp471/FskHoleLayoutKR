@@ -196,7 +196,7 @@ namespace FskHoleLayoutKR.Services
         }
 
         /// <summary>
-        /// Все параметры выбранного семейства задания ОВиВК.
+        /// Все параметры выбранного семейства задания ИОС.
         /// </summary>
         public static List<ParameterOption> GetParameterOptions(FamilyOption option)
         {

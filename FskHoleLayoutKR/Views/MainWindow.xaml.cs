@@ -12,7 +12,7 @@ using FskHoleLayoutKR.Services;
 namespace FskHoleLayoutKR.Views
 {
     /// <summary>
-    /// Главная форма: список пар «семейство задания ОВиВК — семейство КР».
+    /// Главная форма: список пар «семейство задания ИОС — семейство КР».
     /// </summary>
     public partial class MainWindow : Window
     {
@@ -160,7 +160,7 @@ namespace FskHoleLayoutKR.Views
 
             if (row.TaskSymbol == null)
             {
-                error = "Выберите семейство задания ОВиВК.";
+                error = "Выберите семейство задания ИОС.";
                 return false;
             }
 
@@ -172,7 +172,7 @@ namespace FskHoleLayoutKR.Views
 
             if (RevitModelExplorer.GetParameterOptions(row.TaskSymbol).Count == 0)
             {
-                error = "В выбранном семействе задания ОВиВК нет параметров для сопоставления.";
+                error = "В выбранном семействе задания ИОС нет параметров для сопоставления.";
                 return false;
             }
 
@@ -191,7 +191,7 @@ namespace FskHoleLayoutKR.Views
 
             if (LinkedModelCombo.SelectedItem == null)
             {
-                error = "Выберите связанную модель с заданиями ОВиВК.";
+                error = "Выберите связанную модель с заданиями ИОС.";
                 return false;
             }
 

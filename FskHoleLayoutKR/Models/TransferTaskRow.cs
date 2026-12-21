@@ -4,7 +4,7 @@ using System.ComponentModel;
 namespace FskHoleLayoutKR.Models
 {
     /// <summary>
-    /// Одна строка главной формы: соответствие семейства задания ОВиВК
+    /// Одна строка главной формы: соответствие семейства задания ИОС
     /// и семейства отверстия КР со своим окном маппинга параметров.
     /// </summary>
     public class TransferTaskRow : INotifyPropertyChanged

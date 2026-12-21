@@ -13,7 +13,7 @@ namespace FskHoleLayoutKR
 
         private const string CommandClassName = "FskHoleLayoutKR.Commands.PlaceOpeningsCommand";
         private const string ButtonName = "PlaceOpeningsButton";
-        private const string ButtonText = "Отверстия\nиз ОВиВК";
+        private const string ButtonText = "Отверстия";
 
         public Result OnStartup(UIControlledApplication application)
         {

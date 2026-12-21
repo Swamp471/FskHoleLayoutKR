@@ -60,7 +60,7 @@ namespace FskHoleLayoutKR.Services
                     {
                         Section = linkSection,
                         Status = ProcessingStatus.InvalidParameters,
-                        Reason = "Не выбрано семейство задания ОВиВК.",
+                        Reason = "Не выбрано семейство задания ИОС.",
                         TestReason = "Этап: проверка настроек задания."
                     });
                     continue;

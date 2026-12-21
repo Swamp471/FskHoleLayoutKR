@@ -260,7 +260,7 @@
                                 <ColumnDefinition Width="320" SharedSizeGroup="DimTarget" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}"
-                                       Text="Параметр задания ОВиВК" />
+                                       Text="Параметр задания ИОС" />
                             <TextBlock Grid.Column="1" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}"
                                        Text="Параметр отверстия КР" />
                         </Grid>
@@ -313,7 +313,7 @@
                                 <ColumnDefinition Width="52" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}"
-                                       Text="Параметр задания ОВиВК" />
+                                       Text="Параметр задания ИОС" />
                             <TextBlock Grid.Column="1" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}"
                                        Text="Параметр отверстия КР" />
                         </Grid>

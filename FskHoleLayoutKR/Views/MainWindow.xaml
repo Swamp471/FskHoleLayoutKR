@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:FskHoleLayoutKR.Views"
-        Title="Отверстия из ОВиВК"
+        Title="Отверстия"
         SizeToContent="Height" Width="1020"
         MinWidth="980" MinHeight="420" MaxHeight="900"
         WindowStartupLocation="CenterOwner"
@@ -215,7 +215,7 @@
 
         <local:TitleBar Grid.Row="0"
                         x:Name="HeaderBar"
-                        TitleText="Отверстия из ОВиВК" />
+                        TitleText="Отверстия" />
 
         <Border Grid.Row="1" Background="White">
             <StackPanel Margin="18">
@@ -223,12 +223,12 @@
                        FontSize="12"
                        Foreground="{StaticResource TextMutedBrush}"
                        TextWrapping="Wrap"
-                       Text="Для каждого задания выберите семейство задания ОВиВК и семейство отверстия КР, затем настройте сопоставление параметров." />
+                       Text="Для каждого задания выберите семейство задания ИОС и семейство отверстия КР, затем настройте сопоставление параметров." />
 
             <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
                 <StackPanel>
                     <TextBlock Margin="0,0,0,6" FontWeight="SemiBold" Foreground="#333333"
-                               Text="Модель с заданиями ОВиВК" />
+                               Text="Модель с заданиями ИОС" />
                     <ComboBox x:Name="LinkedModelCombo" Width="264" HorizontalAlignment="Left" />
                 </StackPanel>
             </Border>
@@ -258,7 +258,7 @@
                                 <ColumnDefinition Width="32" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" FontWeight="SemiBold" Foreground="White" Text="№" />
-                            <TextBlock Grid.Column="1" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Семейство задание ОВиВК" />
+                            <TextBlock Grid.Column="1" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Семейство задания ИОС" />
                             <TextBlock Grid.Column="2" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Семейство отверстия КР" />
                             <TextBlock Grid.Column="3" FontWeight="SemiBold" Foreground="White" Text="Параметры" />
                         </Grid>

@@ -48,7 +48,7 @@ namespace FskHoleLayoutKR.Views
 
             TaskSymbolText.Text = row == null || row.TaskSymbol == null
                 ? string.Empty
-                : "Семейство задания ОВиВК: " + row.TaskSymbol.DisplayName;
+                : "Семейство задания ИОС: " + row.TaskSymbol.DisplayName;
             OpeningSymbolText.Text = row == null || row.OpeningSymbol == null
                 ? string.Empty
                 : "Семейство отверстия КР: " + row.OpeningSymbol.DisplayName;

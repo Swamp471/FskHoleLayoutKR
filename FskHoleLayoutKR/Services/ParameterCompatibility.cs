@@ -3,7 +3,7 @@ using Autodesk.Revit.DB;
 namespace FskHoleLayoutKR.Services
 {
     /// <summary>
-    /// Правила совместимости типов параметров задания ОВиВК и отверстия КР.
+    /// Правила совместимости типов параметров задания ИОС и отверстия КР.
     /// Разрешены только преобразования, которые не теряют значение:
     /// int → int / double / string, double → double / string, string → string,
     /// YesNo → int / string.
