@@ -21,12 +21,6 @@ namespace FskHoleLayoutKR.Services
         private const double FeetPerMm = 1.0 / 304.8;
         private const double HostContainmentTolerance = 0.01; // ~3 мм
 
-        // Порядок важен: более специфичные маркеры раньше коротких подстрок (АПТ перед ПТ, ОВ-* перед ОВ).
-        private static readonly string[] SectionMarkers =
-        {
-            "АУПТ", "АПТ", "ВНС", "ВК", "ВУ", "ОВ-В", "ОВ-О", "ОВиК", "ОВ", "ПТ"
-        };
-
         /// <summary>
         /// Выполняет обработку всех заданий и возвращает журнал.
         /// </summary>
@@ -1466,11 +1460,9 @@ namespace FskHoleLayoutKR.Services
                 if (string.IsNullOrEmpty(candidate))
                     continue;
 
-                foreach (string marker in SectionMarkers)
-                {
-                    if (candidate.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0)
-                        return marker;
-                }
+                string section = SectionResolver.FindSection(candidate);
+                if (!string.IsNullOrEmpty(section))
+                    return section;
             }
 
             return string.Empty;

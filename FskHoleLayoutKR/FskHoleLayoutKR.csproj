@@ -84,6 +84,7 @@
     <Compile Include="Services\OpeningProcessor.cs" />
     <Compile Include="Services\ParameterCompatibility.cs" />
     <Compile Include="Services\RevitModelExplorer.cs" />
+    <Compile Include="Services\SectionResolver.cs" />
     <Compile Include="Views\MappingWindow.xaml.cs">
       <DependentUpon>MappingWindow.xaml</DependentUpon>
       <SubType>Code</SubType>

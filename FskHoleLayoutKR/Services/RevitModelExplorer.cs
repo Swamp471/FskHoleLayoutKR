@@ -12,12 +12,6 @@ namespace FskHoleLayoutKR.Services
     /// </summary>
     public static class RevitModelExplorer
     {
-        // Порядок важен: более специфичные маркеры раньше коротких подстрок (АПТ перед ПТ, ОВ-* перед ОВ).
-        private static readonly string[] SectionMarkers =
-        {
-            "АУПТ", "АПТ", "ВНС", "ВК", "ВУ", "ОВ-В", "ОВ-О", "ОВиК", "ОВ", "ПТ"
-        };
-
         /// <summary>
         /// Служебные параметры отверстий КР — не предлагаются для ручного маппинга.
         /// </summary>
@@ -47,10 +41,9 @@ namespace FskHoleLayoutKR.Services
                 .Cast<RevitLinkInstance>())
             {
                 string name = TrimRvtSuffix(link.Name ?? string.Empty);
-                string section = SectionMarkers.FirstOrDefault(
-                    m => name.IndexOf(m, StringComparison.OrdinalIgnoreCase) >= 0);
+                string section = SectionResolver.FindSection(name);
 
-                if (section == null)
+                if (string.IsNullOrEmpty(section))
                     continue;
 
                 result.Add(new LinkedModelInfo
