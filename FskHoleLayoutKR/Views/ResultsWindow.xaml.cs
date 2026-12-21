@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using Microsoft.Win32;
 using FskHoleLayoutKR.Models;
@@ -14,6 +16,8 @@ namespace FskHoleLayoutKR.Views
     public partial class ResultsWindow : Window
     {
         private readonly ObservableCollection<ProcessingLogEntry> _entries;
+        private readonly ICollectionView _entriesView;
+        private bool _showAllEntries;
 
         public ResultsWindow(
             IEnumerable<ProcessingLogEntry> entries,
@@ -25,7 +29,11 @@ namespace FskHoleLayoutKR.Views
             HeaderBar.ModelName = FormatModelNames(modelName, linkedModelName);
 
             _entries = new ObservableCollection<ProcessingLogEntry>(entries ?? new ProcessingLogEntry[0]);
-            LogGrid.ItemsSource = _entries;
+
+            // По умолчанию строки со статусом «Конструкция не найдена» скрыты.
+            _entriesView = CollectionViewSource.GetDefaultView(_entries);
+            _entriesView.Filter = FilterEntry;
+            LogGrid.ItemsSource = _entriesView;
 
             bool hasNotes = _entries.Any(e => !string.IsNullOrWhiteSpace(e.NotesText));
             bool hasTestReason = _entries.Any(e => !string.IsNullOrWhiteSpace(e.TestReason));
@@ -89,6 +97,23 @@ namespace FskHoleLayoutKR.Views
                 return trimmed.Substring(0, extensionIndex);
 
             return trimmed;
+        }
+
+        private bool FilterEntry(object item)
+        {
+            if (_showAllEntries)
+                return true;
+
+            var entry = item as ProcessingLogEntry;
+            return entry == null || entry.Status != ProcessingStatus.HostNotFound;
+        }
+
+        private void ShowAllCheckBox_Changed(object sender, RoutedEventArgs e)
+        {
+            _showAllEntries = ShowAllCheckBox.IsChecked == true;
+
+            if (_entriesView != null)
+                _entriesView.Refresh();
         }
 
         private void ExportButton_Click(object sender, RoutedEventArgs e)

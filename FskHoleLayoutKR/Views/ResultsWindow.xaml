@@ -164,6 +164,15 @@
                                FontWeight="SemiBold"
                                Foreground="{StaticResource AccentDarkBrush}"
                                Visibility="Collapsed" />
+                    <CheckBox x:Name="ShowAllCheckBox"
+                              Margin="24,0,0,0"
+                              VerticalAlignment="Center"
+                              FontSize="13"
+                              Foreground="#4A4A4A"
+                              Content="Показать весь отчёт"
+                              IsChecked="False"
+                              Checked="ShowAllCheckBox_Changed"
+                              Unchecked="ShowAllCheckBox_Changed" />
                 </StackPanel>
                 <Button Width="190" Height="36"
                         HorizontalAlignment="Right"
