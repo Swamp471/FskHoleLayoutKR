@@ -6,7 +6,6 @@
         SizeToContent="Height" Width="900"
         MinWidth="860" MinHeight="420" MaxHeight="860"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
         WindowStyle="None"
         AllowsTransparency="True"
         ResizeMode="CanResizeWithGrip"

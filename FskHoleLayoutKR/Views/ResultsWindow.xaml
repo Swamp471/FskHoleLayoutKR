@@ -6,7 +6,6 @@
         Height="520" Width="1280"
         MinHeight="360" MinWidth="980"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
         WindowStyle="None"
         AllowsTransparency="True"
         ResizeMode="CanResizeWithGrip"
