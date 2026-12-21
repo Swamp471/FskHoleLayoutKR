@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 
 namespace FskHoleLayoutKR.Models
 {
@@ -84,6 +85,25 @@ namespace FskHoleLayoutKR.Models
         public string ConfigurationText
         {
             get { return IsConfigured ? "Настроено" : "Не настроено"; }
+        }
+
+        /// <summary>
+        /// Копия строки для окна заданий действия: изменения в окне
+        /// применяются только после «Сохранить».
+        /// </summary>
+        public TransferTaskRow Clone()
+        {
+            return new TransferTaskRow
+            {
+                Title = Title,
+                TaskSymbol = TaskSymbol,
+                OpeningSymbol = OpeningSymbol,
+                IsConfigured = IsConfigured,
+                CanDelete = CanDelete,
+                Mappings = Mappings == null
+                    ? new List<ParameterMappingRow>()
+                    : Mappings.Select(mapping => mapping.Clone()).ToList()
+            };
         }
 
         public event PropertyChangedEventHandler PropertyChanged;

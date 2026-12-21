@@ -22,12 +22,12 @@ namespace FskHoleLayoutKR.Views
 
         public ResultsWindow(
             IEnumerable<ProcessingLogEntry> entries,
-            string modelName = null,
-            string linkedModelName = null)
+            string modelName = null)
         {
             InitializeComponent();
 
-            HeaderBar.ModelName = FormatModelNames(modelName, linkedModelName);
+            // В заголовке окна — только активная модель.
+            HeaderBar.ModelName = FormatModelName(modelName);
 
             _entries = new ObservableCollection<ProcessingLogEntry>(entries ?? new ProcessingLogEntry[0]);
 
@@ -54,34 +54,26 @@ namespace FskHoleLayoutKR.Views
 
             if (hasTestReason)
             {
-                Width = 1840;
-                MinWidth = 1400;
+                Width = 2040;
+                MinWidth = 1560;
             }
             else if (!hasNotes)
             {
                 IdentifierColumn.Width = new DataGridLength(1, DataGridLengthUnitType.Star);
-                Width = 980;
-                MinWidth = 780;
+                Width = 1520;
+                MinWidth = 1240;
             }
             else
             {
-                Width = 1480;
-                MinWidth = 1180;
+                Width = 1800;
+                MinWidth = 1500;
             }
         }
 
-        private static string FormatModelNames(string modelName, string linkedModelName)
+        private static string FormatModelName(string modelName)
         {
             string active = StripExtension(modelName);
-            string linked = StripExtension(linkedModelName);
-
-            if (string.IsNullOrEmpty(active))
-                return string.IsNullOrEmpty(linked) ? "—" : linked;
-
-            if (string.IsNullOrEmpty(linked))
-                return active;
-
-            return active + " — " + linked;
+            return string.IsNullOrEmpty(active) ? "—" : active;
         }
 
         private static string StripExtension(string name)

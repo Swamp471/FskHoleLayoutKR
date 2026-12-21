@@ -46,13 +46,13 @@ namespace FskHoleLayoutKR.Commands
                 return Result.Succeeded;
 
             ProcessingSettings settings;
-            if (!window.TryGetSettings(out settings) || settings.Tasks == null)
+            if (!window.TryGetSettings(out settings) || settings.Actions == null)
             {
                 message = "Не удалось прочитать настройки плагина.";
                 return Result.Failed;
             }
 
-            // Этап 2: обработка заданий в активной модели КР.
+            // Этап 2: обработка заданий в активной модели КР по всем действиям.
             List<ProcessingLogEntry> log;
 
             try
@@ -73,14 +73,12 @@ namespace FskHoleLayoutKR.Commands
             if (log.Count == 0)
             {
                 TaskDialog.Show("Расстановка отверстий",
-                    "В выбранной связанной модели не найдено экземпляров выбранных типов заданий.");
+                    "В выбранных связанных моделях не найдено экземпляров выбранных типов заданий.");
                 return Result.Succeeded;
             }
 
-            string linkedModelName = settings.SelectedLinkedModel == null
-                ? null
-                : settings.SelectedLinkedModel.Name;
-            var resultsWindow = new ResultsWindow(log, doc.Title, linkedModelName);
+            // В шапке окна результатов — только активная модель.
+            var resultsWindow = new ResultsWindow(log, doc.Title);
             var resultsHelper = new WindowInteropHelper(resultsWindow)
             {
                 Owner = commandData.Application.MainWindowHandle

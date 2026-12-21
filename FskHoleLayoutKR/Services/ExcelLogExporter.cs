@@ -14,6 +14,7 @@ namespace FskHoleLayoutKR.Services
         {
             "Id задания",
             "Раздел",
+            "Модель задания",
             "Идентификатор задания",
             "Тип отверстия",
             "id отверстия КР",
@@ -51,12 +52,13 @@ namespace FskHoleLayoutKR.Services
             {
                 sheet.Cell(row, 1).Value = entry.TaskElementId;
                 sheet.Cell(row, 2).Value = entry.Section;
-                sheet.Cell(row, 3).Value = entry.Identifier;
-                sheet.Cell(row, 4).Value = entry.OpeningType;
-                sheet.Cell(row, 5).Value = entry.OpeningElementId;
-                sheet.Cell(row, 6).Value = entry.StatusText;
-                sheet.Cell(row, 7).Value = entry.NotesText;
-                sheet.Cell(row, 8).Value = entry.TestReason ?? string.Empty;
+                sheet.Cell(row, 3).Value = entry.ModelName;
+                sheet.Cell(row, 4).Value = entry.Identifier;
+                sheet.Cell(row, 5).Value = entry.OpeningType;
+                sheet.Cell(row, 6).Value = entry.OpeningElementId;
+                sheet.Cell(row, 7).Value = entry.StatusText;
+                sheet.Cell(row, 8).Value = entry.NotesText;
+                sheet.Cell(row, 9).Value = entry.TestReason ?? string.Empty;
                 row++;
             }
 

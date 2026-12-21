@@ -1,30 +1,30 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using FskHoleLayoutKR.Models;
 using FskHoleLayoutKR.Services;
 
 namespace FskHoleLayoutKR.Views
 {
     /// <summary>
-    /// Главная форма: список пар «семейство задания ИОС — семейство КР».
+    /// Главная форма: список действий «модель с заданиями ИОС + задания для переноса».
     /// </summary>
     public partial class MainWindow : Window
     {
+        private readonly List<LinkedModelInfo> _linkedModels;
         private readonly List<FamilyOption> _allTaskSymbols;
+        private readonly List<FamilyOption> _openingSymbols;
         private ProcessingSettings _settings;
         private bool _sizeRefreshEnabled;
+        private bool _suppressModelChange;
 
-        public ObservableCollection<FamilyOption> TaskSymbols { get; private set; }
-
-        public ObservableCollection<FamilyOption> OpeningSymbols { get; private set; }
-
-        public ObservableCollection<TransferTaskRow> Tasks { get; private set; }
+        public ObservableCollection<TransferActionRow> Actions { get; private set; }
 
         public string ModelName { get; private set; }
 
@@ -42,31 +42,21 @@ namespace FskHoleLayoutKR.Views
             ModelName = string.IsNullOrWhiteSpace(modelName) ? "—" : modelName;
             HeaderBar.ModelName = ModelName;
 
+            _linkedModels = linkedModels == null
+                ? new List<LinkedModelInfo>()
+                : linkedModels.ToList();
             _allTaskSymbols = taskSymbols == null
                 ? new List<FamilyOption>()
                 : taskSymbols.ToList();
+            _openingSymbols = openingSymbols == null
+                ? new List<FamilyOption>()
+                : openingSymbols.ToList();
 
-            TaskSymbols = new ObservableCollection<FamilyOption>();
-            OpeningSymbols = new ObservableCollection<FamilyOption>(
-                openingSymbols == null ? Enumerable.Empty<FamilyOption>() : openingSymbols);
-            Tasks = new ObservableCollection<TransferTaskRow>();
-
+            Actions = new ObservableCollection<TransferActionRow>();
             DataContext = this;
 
-            var models = linkedModels == null
-                ? new List<LinkedModelInfo>()
-                : linkedModels.ToList();
-
-            LinkedModelCombo.ItemsSource = models;
-            LinkedModelCombo.SelectionChanged += LinkedModelCombo_SelectionChanged;
-
-            if (models.Count > 0)
-                LinkedModelCombo.SelectedIndex = 0;
-            else
-                RefreshTaskSymbols();
-
-            // По умолчанию одна строка соответствия семейств.
-            AddTaskRow();
+            // По умолчанию одно действие с первой свободной моделью.
+            AddActionRow();
         }
 
         public bool TryGetSettings(out ProcessingSettings settings)
@@ -75,77 +65,103 @@ namespace FskHoleLayoutKR.Views
             return settings != null;
         }
 
-        private void AddTaskRow()
+        private void AddActionRow()
         {
-            var row = new TransferTaskRow
+            var row = new TransferActionRow
             {
-                Title = "Задание " + (Tasks.Count + 1),
-                TaskSymbol = TaskSymbols.FirstOrDefault(x => x.IsSuggested) ?? TaskSymbols.FirstOrDefault(),
-                OpeningSymbol = OpeningSymbols.FirstOrDefault(x => x.IsSuggested) ?? OpeningSymbols.FirstOrDefault()
+                LinkedModel = FindFreeModel(),
+                Tasks = new List<TransferTaskRow>()
             };
 
-            Tasks.Add(row);
-            Renumber();
+            Actions.Add(row);
+            RenumberActions();
+            RefreshAvailableModels();
+            UpdateAddActionState();
             RefreshWindowSize();
         }
 
-        private void Renumber()
+        private LinkedModelInfo FindFreeModel()
         {
-            for (int i = 0; i < Tasks.Count; i++)
-            {
-                Tasks[i].Title = "Задание " + (i + 1);
-                Tasks[i].CanDelete = i > 0;
-            }
+            return _linkedModels.FirstOrDefault(model =>
+                !Actions.Any(action => SameModel(action.LinkedModel, model)));
         }
 
-        private void RefreshTaskSymbols()
-        {
-            var previous = Tasks.Select(t => t.TaskSymbol).ToList();
-
-            TaskSymbols.Clear();
-            foreach (FamilyOption option in RevitModelExplorer.FilterTaskSymbols(
-                _allTaskSymbols, LinkedModelCombo.SelectedItem as LinkedModelInfo))
-            {
-                TaskSymbols.Add(option);
-            }
-
-            for (int i = 0; i < Tasks.Count; i++)
-            {
-                FamilyOption found = FindEquivalent(TaskSymbols, previous[i]);
-                if (SameSymbol(previous[i], found))
-                    continue;
-
-                Tasks[i].TaskSymbol = found;
-                Tasks[i].IsConfigured = false;
-                Tasks[i].Mappings = new List<ParameterMappingRow>();
-            }
-        }
-
-        private static FamilyOption FindEquivalent(
-            IEnumerable<FamilyOption> options,
-            FamilyOption expected)
-        {
-            if (expected == null)
-                return null;
-
-            return options.FirstOrDefault(x => SameSymbol(x, expected));
-        }
-
-        private static bool SameSymbol(FamilyOption left, FamilyOption right)
+        private static bool SameModel(LinkedModelInfo left, LinkedModelInfo right)
         {
             if (ReferenceEquals(left, right))
                 return true;
+
             if (left == null || right == null)
                 return false;
 
-            if (left.Symbol != null && right.Symbol != null &&
-                left.Symbol.Id.IntegerValue == right.Symbol.Id.IntegerValue)
+            return string.Equals(left.Name ?? string.Empty, right.Name ?? string.Empty,
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void RenumberActions()
+        {
+            for (int i = 0; i < Actions.Count; i++)
             {
-                return string.Equals(left.SourceModelName, right.SourceModelName,
-                    StringComparison.OrdinalIgnoreCase);
+                Actions[i].Title = "Действие " + (i + 1);
+                Actions[i].CanDelete = i > 0;
+            }
+        }
+
+        /// <summary>
+        /// Обновляет списки моделей в действиях: модель, занятая в другом действии,
+        /// не предлагается. Текущий выбор строки не трогаем.
+        /// </summary>
+        private void RefreshAvailableModels()
+        {
+            _suppressModelChange = true;
+            try
+            {
+                foreach (TransferActionRow row in Actions)
+                {
+                    List<LinkedModelInfo> allowed = _linkedModels
+                        .Where(model => ReferenceEquals(model, row.LinkedModel) ||
+                                        !Actions.Any(other => !ReferenceEquals(other, row) &&
+                                                              SameModel(other.LinkedModel, model)))
+                        .ToList();
+
+                    // Удаляем только ставшие недоступными модели, чтобы не сбросить выбор.
+                    for (int i = row.AvailableModels.Count - 1; i >= 0; i--)
+                    {
+                        LinkedModelInfo current = row.AvailableModels[i];
+                        if (!ReferenceEquals(current, row.LinkedModel) &&
+                            !allowed.Any(model => ReferenceEquals(model, current)))
+                        {
+                            row.AvailableModels.RemoveAt(i);
+                        }
+                    }
+
+                    foreach (LinkedModelInfo model in allowed)
+                    {
+                        if (!row.AvailableModels.Any(current => ReferenceEquals(current, model)))
+                            row.AvailableModels.Add(model);
+                    }
+                }
+            }
+            finally
+            {
+                _suppressModelChange = false;
+            }
+        }
+
+        private void UpdateAddActionState()
+        {
+            bool hasFreeModel = FindFreeModel() != null;
+            AddActionButton.IsEnabled = hasFreeModel;
+
+            if (hasFreeModel)
+            {
+                AddActionButton.ToolTip = null;
+                return;
             }
 
-            return string.Equals(left.DisplayName, right.DisplayName, StringComparison.OrdinalIgnoreCase);
+            AddActionButton.ToolTip = _linkedModels.Count == 0
+                ? "В активной модели не найдено связанных моделей ИОС."
+                : "Все связанные модели ИОС уже используются в действиях.";
         }
 
         private bool ValidateRow(TransferTaskRow row, out string error)
@@ -185,144 +201,272 @@ namespace FskHoleLayoutKR.Views
             return true;
         }
 
-        private bool ValidateAll(out string error)
+        private bool ValidateAll(out string error, out TransferActionRow failedAction)
         {
             error = string.Empty;
+            failedAction = null;
 
-            if (LinkedModelCombo.SelectedItem == null)
+            if (Actions.Count == 0)
             {
-                error = "Выберите связанную модель с заданиями ИОС.";
+                error = "Добавьте хотя бы одно действие.";
                 return false;
             }
 
-            if (Tasks.Count == 0)
+            foreach (TransferActionRow action in Actions)
             {
-                error = "Добавьте хотя бы одно задание для переноса.";
-                return false;
-            }
+                failedAction = action;
 
-            foreach (TransferTaskRow row in Tasks)
-            {
-                if (!ValidateRow(row, out error))
-                    return false;
-
-                if (!row.IsConfigured || row.Mappings == null || row.Mappings.Count == 0)
+                if (action.LinkedModel == null)
                 {
                     error = string.Format(
-                        "Для задания «{0}» не настроено сопоставление параметров. " +
-                        "Нажмите кнопку «Параметры...».", row.Title);
+                        "{0}: выберите связанную модель с заданиями ИОС.", action.Title);
                     return false;
                 }
 
-                string structureError;
-                if (!MappingValidation.ValidateStructure(row.Mappings, out structureError))
+                if (action.Tasks == null || action.Tasks.Count == 0)
                 {
-                    error = string.Format("Задание «{0}»: {1}", row.Title, structureError);
+                    error = string.Format(
+                        "{0}: настройте задания для переноса — нажмите кнопку «Задания...».",
+                        action.Title);
                     return false;
+                }
+
+                if (!action.IsConfigured)
+                {
+                    error = string.Format(
+                        "{0}: задания не настроены. Нажмите кнопку «Задания...».",
+                        action.Title);
+                    return false;
+                }
+
+                foreach (TransferTaskRow row in action.Tasks)
+                {
+                    string rowError;
+                    if (!ValidateRow(row, out rowError))
+                    {
+                        error = string.Format("{0}: {1}", action.Title, rowError);
+                        return false;
+                    }
+
+                    if (!row.IsConfigured || row.Mappings == null || row.Mappings.Count == 0)
+                    {
+                        error = string.Format(
+                            "{0}: для задания «{1}» не настроено сопоставление параметров. " +
+                            "Нажмите кнопку «Параметры...».", action.Title, row.Title);
+                        return false;
+                    }
+
+                    string structureError;
+                    if (!MappingValidation.ValidateStructure(row.Mappings, out structureError))
+                    {
+                        error = string.Format(
+                            "{0}: задание «{1}»: {2}", action.Title, row.Title, structureError);
+                        return false;
+                    }
                 }
             }
 
+            failedAction = null;
             return true;
         }
 
-        private void LinkedModelCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        /// <summary>
+        /// Переводит фокус на проблемное действие: прокручивает список к строке
+        /// и ставит фокус на её поле выбора модели или кнопку «Задания...».
+        /// </summary>
+        private void FocusAction(TransferActionRow row)
         {
-            RefreshTaskSymbols();
-        }
-
-        private void SymbolCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            var element = sender as FrameworkElement;
-            var row = element == null ? null : element.DataContext as TransferTaskRow;
             if (row == null)
                 return;
 
-            row.IsConfigured = false;
-            row.Mappings = new List<ParameterMappingRow>();
+            ActionsList.UpdateLayout();
+            var container = ActionsList.ItemContainerGenerator.ContainerFromItem(row) as FrameworkElement;
+            if (container == null)
+                return;
+
+            container.BringIntoView();
+
+            Control target = null;
+            if (row.LinkedModel == null)
+            {
+                target = FindDescendant<ComboBox>(container);
+            }
+            else
+            {
+                target = FindDescendant<Button>(container,
+                    button => ReferenceEquals(button.Tag, row));
+            }
+
+            if (target != null)
+            {
+                target.Focus();
+                Keyboard.Focus(target);
+            }
         }
 
-        private void ConfigureMapping_Click(object sender, RoutedEventArgs e)
+        private static T FindDescendant<T>(DependencyObject root, Predicate<T> predicate = null)
+            where T : DependencyObject
         {
-            try
-            {
-                var element = sender as FrameworkElement;
-                var row = element == null
-                    ? null
-                    : (element.Tag as TransferTaskRow ?? element.DataContext as TransferTaskRow);
+            if (root == null)
+                return null;
 
-                string error;
-                if (!ValidateRow(row, out error))
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                DependencyObject child = VisualTreeHelper.GetChild(root, i);
+                var typed = child as T;
+                if (typed != null && (predicate == null || predicate(typed)))
+                    return typed;
+
+                T nested = FindDescendant(child, predicate);
+                if (nested != null)
+                    return nested;
+            }
+
+            return null;
+        }
+
+        private void ActionModelCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressModelChange)
+                return;
+
+            var combo = sender as ComboBox;
+            var row = combo == null ? null : combo.DataContext as TransferActionRow;
+            if (row == null)
+                return;
+
+            var newModel = combo.SelectedItem as LinkedModelInfo;
+            if (SameModel(newModel, row.LinkedModel))
+                return;
+
+            if (row.IsConfigured || (row.Tasks != null && row.Tasks.Count > 0))
+            {
+                MessageBoxResult result = MessageBox.Show(this,
+                    "Сменить модель?\nНастроенные задания будут сброшены.",
+                    "Смена модели", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                if (result != MessageBoxResult.Yes)
                 {
-                    MessageBox.Show(this, error, "Проверка семейств",
-                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    _suppressModelChange = true;
+                    try
+                    {
+                        combo.SelectedItem = row.LinkedModel;
+                    }
+                    finally
+                    {
+                        _suppressModelChange = false;
+                    }
                     return;
                 }
+            }
 
-                var window = new MappingWindow(
-                    row,
-                    RevitModelExplorer.GetParameterOptions(row.TaskSymbol),
-                    RevitModelExplorer.GetTargetParameterOptions(row.OpeningSymbol),
-                    ModelName)
+            row.LinkedModel = newModel;
+            row.Tasks = new List<TransferTaskRow>();
+            row.IsConfigured = false;
+            RefreshAvailableModels();
+            UpdateAddActionState();
+        }
+
+        private void ConfigureAction_Click(object sender, RoutedEventArgs e)
+        {
+            var element = sender as FrameworkElement;
+            var row = element == null ? null : element.Tag as TransferActionRow;
+            if (row == null)
+                return;
+
+            if (row.LinkedModel == null)
+            {
+                MessageBox.Show(this, "Сначала выберите модель с заданиями ИОС.",
+                    "Проверка действия", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            try
+            {
+                var window = new ActionTasksWindow(row, _allTaskSymbols, _openingSymbols)
                 {
                     Owner = this
                 };
 
                 if (window.ShowDialog() == true)
                 {
-                    row.Mappings = window.Mappings;
+                    row.Tasks = window.SavedTasks;
                     row.IsConfigured = true;
                 }
             }
             catch (Exception ex)
             {
                 MessageBox.Show(this,
-                    "Не удалось открыть окно сопоставления параметров:\n\n" + ex,
+                    "Не удалось открыть окно заданий действия:\n\n" + ex,
                     "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
-        private void AddTask_Click(object sender, RoutedEventArgs e)
+        private void AddAction_Click(object sender, RoutedEventArgs e)
         {
-            AddTaskRow();
-        }
-
-        private void RemoveTask_Click(object sender, RoutedEventArgs e)
-        {
-            var element = sender as FrameworkElement;
-            var row = element == null ? null : element.Tag as TransferTaskRow;
-            if (row == null)
-                return;
-
-            if (!row.CanDelete || Tasks.Count <= 1)
+            if (FindFreeModel() == null)
             {
-                MessageBox.Show(this, "Первое задание удалять нельзя.",
-                    "Удаление задания", MessageBoxButton.OK, MessageBoxImage.Information);
+                UpdateAddActionState();
                 return;
             }
 
-            Tasks.Remove(row);
-            Renumber();
+            AddActionRow();
+        }
+
+        private void RemoveAction_Click(object sender, RoutedEventArgs e)
+        {
+            var element = sender as FrameworkElement;
+            var row = element == null ? null : element.Tag as TransferActionRow;
+            if (row == null)
+                return;
+
+            if (!row.CanDelete || Actions.Count <= 1)
+            {
+                MessageBox.Show(this, "Единственное действие удалять нельзя.",
+                    "Удаление действия", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            if (row.IsConfigured)
+            {
+                int number = Actions.IndexOf(row) + 1;
+                MessageBoxResult result = MessageBox.Show(this,
+                    string.Format("Удалить действие {0}?", number),
+                    "Удаление действия", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                if (result != MessageBoxResult.Yes)
+                    return;
+            }
+
+            Actions.Remove(row);
+            RenumberActions();
+            RefreshAvailableModels();
+            UpdateAddActionState();
             RefreshWindowSize();
         }
 
         private void OkButton_Click(object sender, RoutedEventArgs e)
         {
             string error;
-            if (!ValidateAll(out error))
+            TransferActionRow failedAction;
+            if (!ValidateAll(out error, out failedAction))
             {
                 MessageBox.Show(this, error, "Проверка настроек",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
+                FocusAction(failedAction);
                 return;
             }
 
             _settings = new ProcessingSettings
             {
-                SelectedLinkedModel = LinkedModelCombo.SelectedItem as LinkedModelInfo,
-                Tasks = Tasks.Select(row => new TransferTaskSettings
+                Actions = Actions.Select(action => new TransferActionSettings
                 {
-                    TaskSymbol = row.TaskSymbol,
-                    OpeningSymbol = row.OpeningSymbol,
-                    Mappings = row.Mappings.Select(m => m.Clone()).ToList()
+                    LinkedModel = action.LinkedModel,
+                    Tasks = action.Tasks.Select(row => new TransferTaskSettings
+                    {
+                        TaskSymbol = row.TaskSymbol,
+                        OpeningSymbol = row.OpeningSymbol,
+                        Mappings = row.Mappings.Select(m => m.Clone()).ToList()
+                    }).ToList()
                 }).ToList()
             };
 
@@ -331,7 +475,7 @@ namespace FskHoleLayoutKR.Views
         }
 
         /// <summary>
-        /// Пересчитывает размеры окна при добавлении/удалении строк заданий.
+        /// Пересчитывает размеры окна при добавлении/удалении действий.
         /// </summary>
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {

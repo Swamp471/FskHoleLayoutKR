@@ -17,6 +17,11 @@ namespace FskHoleLayoutKR.Models
         /// </summary>
         public string Section { get; set; }
 
+        /// <summary>
+        /// Имя связанной модели ИОС, из которой взято задание (столбец «Модель задания»).
+        /// </summary>
+        public string ModelName { get; set; }
+
         public string OpeningType { get; set; }
 
         /// <summary>

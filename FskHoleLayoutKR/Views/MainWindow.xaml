@@ -168,6 +168,9 @@
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter Property="Background" Value="{StaticResource AccentSoftBrush}" />
                             </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5" />
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -222,15 +225,7 @@
                        FontSize="12"
                        Foreground="{StaticResource TextMutedBrush}"
                        TextWrapping="Wrap"
-                       Text="Для каждого задания выберите семейство задания ИОС и семейство отверстия КР, затем настройте сопоставление параметров." />
-
-            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
-                <StackPanel>
-                    <TextBlock Margin="0,0,0,6" FontWeight="SemiBold" Foreground="#333333"
-                               Text="Модель с заданиями ИОС" />
-                    <ComboBox x:Name="LinkedModelCombo" Width="264" HorizontalAlignment="Left" />
-                </StackPanel>
-            </Border>
+                       Text="Для каждого действия выберите модель с заданиями ИОС и настройте задания для переноса, затем запустите обработку." />
 
             <Border Style="{StaticResource CardBorder}" Padding="0">
                 <StackPanel Grid.IsSharedSizeScope="True">
@@ -242,37 +237,34 @@
                             <Border Width="4" Height="18" Background="{StaticResource AccentBrush}"
                                     CornerRadius="2" Margin="0,0,8,0" VerticalAlignment="Center" />
                             <TextBlock FontSize="15" FontWeight="SemiBold" Foreground="#222222"
-                                       Text="Задания для переноса" />
+                                       Text="Действия" />
                         </StackPanel>
                     </Grid>
 
                     <Border Background="{StaticResource AccentBrush}" CornerRadius="6" Margin="14,0,14,0" Padding="8,7">
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="86" SharedSizeGroup="TaskIndex" />
-                                <ColumnDefinition Width="340" SharedSizeGroup="TaskSource" />
-                                <ColumnDefinition Width="340" SharedSizeGroup="TaskTarget" />
-                                <ColumnDefinition Width="125" />
+                                <ColumnDefinition Width="86" SharedSizeGroup="ActionIndex" />
+                                <ColumnDefinition Width="400" SharedSizeGroup="ActionModel" />
+                                <ColumnDefinition Width="340" SharedSizeGroup="ActionTasks" />
                                 <ColumnDefinition Width="38" />
                                 <ColumnDefinition Width="32" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" FontWeight="SemiBold" Foreground="White" Text="№" />
-                            <TextBlock Grid.Column="1" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Семейство задания ИОС" />
-                            <TextBlock Grid.Column="2" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Семейство отверстия КР" />
-                            <TextBlock Grid.Column="3" FontWeight="SemiBold" Foreground="White" Text="Параметры" />
+                            <TextBlock Grid.Column="1" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Модель с заданиями ИОС" />
+                            <TextBlock Grid.Column="2" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Задания для переноса" />
                         </Grid>
                     </Border>
 
-                    <ItemsControl x:Name="TasksList" ItemsSource="{Binding Tasks}" Margin="14,0,14,0">
+                    <ItemsControl x:Name="ActionsList" ItemsSource="{Binding Actions}" Margin="14,0,14,0">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Border Style="{StaticResource TaskCardBorder}">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="86" SharedSizeGroup="TaskIndex" />
-                                            <ColumnDefinition Width="340" SharedSizeGroup="TaskSource" />
-                                            <ColumnDefinition Width="340" SharedSizeGroup="TaskTarget" />
-                                            <ColumnDefinition Width="125" />
+                                            <ColumnDefinition Width="86" SharedSizeGroup="ActionIndex" />
+                                            <ColumnDefinition Width="400" SharedSizeGroup="ActionModel" />
+                                            <ColumnDefinition Width="340" SharedSizeGroup="ActionTasks" />
                                             <ColumnDefinition Width="38" />
                                             <ColumnDefinition Width="32" />
                                         </Grid.ColumnDefinitions>
@@ -281,24 +273,19 @@
                                                    Foreground="#444444" Text="{Binding Title}" />
 
                                         <ComboBox Grid.Column="1" Margin="0,0,8,0"
-                                                  DisplayMemberPath="DisplayName"
-                                                  ItemsSource="{Binding TaskSymbols, RelativeSource={RelativeSource AncestorType={x:Type local:MainWindow}}}"
-                                                  SelectedItem="{Binding TaskSymbol, Mode=TwoWay}"
-                                                  SelectionChanged="SymbolCombo_SelectionChanged" />
+                                                  ItemsSource="{Binding AvailableModels}"
+                                                  SelectedItem="{Binding LinkedModel, Mode=OneWay}"
+                                                  SelectionChanged="ActionModelCombo_SelectionChanged" />
 
-                                        <ComboBox Grid.Column="2" Margin="0,0,8,0"
-                                                  DisplayMemberPath="DisplayName"
-                                                  ItemsSource="{Binding OpeningSymbols, RelativeSource={RelativeSource AncestorType={x:Type local:MainWindow}}}"
-                                                  SelectedItem="{Binding OpeningSymbol, Mode=TwoWay}"
-                                                  SelectionChanged="SymbolCombo_SelectionChanged" />
-
-                                        <Button Grid.Column="3" Height="30" Margin="0,0,8,0"
+                                        <Button Grid.Column="2" Width="200" Height="30" Margin="0,0,8,0"
+                                                HorizontalAlignment="Left"
                                                 Style="{StaticResource ContentAccentButton}"
-                                                Content="Параметры..."
+                                                Content="Задания..."
+                                                IsEnabled="{Binding HasModel}"
                                                 Tag="{Binding}"
-                                                Click="ConfigureMapping_Click" />
+                                                Click="ConfigureAction_Click" />
 
-                                        <TextBlock Grid.Column="4" VerticalAlignment="Center"
+                                        <TextBlock Grid.Column="3" VerticalAlignment="Center"
                                                    HorizontalAlignment="Center"
                                                    FontSize="15"
                                                    ToolTip="{Binding ConfigurationText}">
@@ -315,23 +302,24 @@
                                             </TextBlock.Style>
                                         </TextBlock>
 
-                                        <Button Grid.Column="5"
+                                        <Button Grid.Column="4"
                                                 Style="{StaticResource DeleteButton}"
                                                 Content="✕"
+                                                ToolTip="Удалить действие"
                                                 Tag="{Binding}"
                                                 Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibility}}"
-                                                Click="RemoveTask_Click" />
+                                                Click="RemoveAction_Click" />
                                     </Grid>
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
 
-                    <Button Width="190" Height="32" Margin="14,10,14,14"
+                    <Button x:Name="AddActionButton" Width="210" Height="32" Margin="14,10,14,14"
                             HorizontalAlignment="Left"
                             Style="{StaticResource ContentAccentButton}"
-                            Content="+ Добавить задание"
-                            Click="AddTask_Click" />
+                            Content="+ Добавить действие"
+                            Click="AddAction_Click" />
                 </StackPanel>
             </Border>
 

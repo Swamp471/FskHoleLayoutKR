@@ -120,6 +120,8 @@
                                         ElementStyle="{StaticResource CellTextStyle}" />
                     <DataGridTextColumn Header="Раздел" Binding="{Binding Section}" Width="80"
                                         ElementStyle="{StaticResource CellTextStyle}" />
+                    <DataGridTextColumn Header="Модель задания" Binding="{Binding ModelName}" Width="220"
+                                        ElementStyle="{StaticResource CellTextStyle}" />
                     <DataGridTextColumn x:Name="IdentifierColumn" Header="Идентификатор задания" Binding="{Binding Identifier}" Width="320"
                                         ElementStyle="{StaticResource CellTextStyle}" />
                     <DataGridTextColumn Header="Тип отверстия" Binding="{Binding OpeningType}" Width="170"

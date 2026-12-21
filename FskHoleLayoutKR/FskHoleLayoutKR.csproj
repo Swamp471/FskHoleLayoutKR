@@ -75,6 +75,8 @@
     <Compile Include="Models\ParameterOption.cs" />
     <Compile Include="Models\ProcessingLogEntry.cs" />
     <Compile Include="Models\ProcessingSettings.cs" />
+    <Compile Include="Models\TransferActionRow.cs" />
+    <Compile Include="Models\TransferActionSettings.cs" />
     <Compile Include="Models\TransferTaskRow.cs" />
     <Compile Include="Models\TransferTaskSettings.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
@@ -85,6 +87,10 @@
     <Compile Include="Services\ParameterCompatibility.cs" />
     <Compile Include="Services\RevitModelExplorer.cs" />
     <Compile Include="Services\SectionResolver.cs" />
+    <Compile Include="Views\ActionTasksWindow.xaml.cs">
+      <DependentUpon>ActionTasksWindow.xaml</DependentUpon>
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="Views\MappingWindow.xaml.cs">
       <DependentUpon>MappingWindow.xaml</DependentUpon>
       <SubType>Code</SubType>
@@ -103,6 +109,10 @@
     </Compile>
   </ItemGroup>
   <ItemGroup>
+    <Page Include="Views\ActionTasksWindow.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="Views\MainWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>

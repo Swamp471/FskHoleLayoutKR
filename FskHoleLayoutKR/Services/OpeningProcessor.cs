@@ -22,7 +22,7 @@ namespace FskHoleLayoutKR.Services
         private const double HostContainmentTolerance = 0.01; // ~3 мм
 
         /// <summary>
-        /// Выполняет обработку всех заданий и возвращает журнал.
+        /// Выполняет обработку всех действий и возвращает общий журнал.
         /// </summary>
         public static List<ProcessingLogEntry> Process(Document activeDoc, ProcessingSettings settings)
         {
@@ -31,7 +31,7 @@ namespace FskHoleLayoutKR.Services
 
             var entries = new List<ProcessingLogEntry>();
 
-            if (settings == null || settings.Tasks == null)
+            if (settings == null || settings.Actions == null)
                 return entries;
 
             if (activeDoc.IsReadOnly)
@@ -40,18 +40,67 @@ namespace FskHoleLayoutKR.Services
                     "Активная модель открыта только для чтения. Откройте её для редактирования.");
             }
 
+            // Общий набор уже обработанных заданий на весь проход:
+            // одно и то же задание в разных действиях не создаёт дубликат.
             HashSet<string> processedKeys = CollectProcessedKeys(activeDoc);
 
-            string linkSection = settings.SelectedLinkedModel == null
-                ? string.Empty
-                : settings.SelectedLinkedModel.Section;
+            foreach (TransferActionSettings action in settings.Actions)
+            {
+                if (action == null)
+                    continue;
 
-            foreach (TransferTaskSettings task in settings.Tasks)
+                try
+                {
+                    ProcessAction(activeDoc, action, settings.SearchRadiusMm, processedKeys, entries);
+                }
+                catch (Exception ex)
+                {
+                    // Ошибка одного действия не прерывает обработку остальных.
+                    entries.Add(new ProcessingLogEntry
+                    {
+                        ModelName = action.LinkedModel == null ? string.Empty : action.LinkedModel.Name,
+                        Section = action.LinkedModel == null ? string.Empty : action.LinkedModel.Section,
+                        Status = ProcessingStatus.PlacementFailed,
+                        Reason = "Ошибка обработки действия: " + ex.Message,
+                        TestReason = "Этап: обработка действия. " + ex
+                    });
+                }
+            }
+
+            return entries;
+        }
+
+        private static void ProcessAction(
+            Document activeDoc,
+            TransferActionSettings action,
+            double searchRadiusMm,
+            HashSet<string> processedKeys,
+            List<ProcessingLogEntry> entries)
+        {
+            LinkedModelInfo linkedModel = action.LinkedModel;
+            string modelName = linkedModel == null ? string.Empty : (linkedModel.Name ?? string.Empty);
+            string linkSection = linkedModel == null ? string.Empty : linkedModel.Section;
+
+            if (action.Tasks == null || action.Tasks.Count == 0)
+            {
+                entries.Add(new ProcessingLogEntry
+                {
+                    ModelName = modelName,
+                    Section = linkSection,
+                    Status = ProcessingStatus.InvalidParameters,
+                    Reason = "Для действия не настроены задания для переноса.",
+                    TestReason = "Этап: проверка настроек действия."
+                });
+                return;
+            }
+
+            foreach (TransferTaskSettings task in action.Tasks)
             {
                 if (task == null || task.TaskSymbol == null || task.TaskSymbol.Symbol == null)
                 {
                     entries.Add(new ProcessingLogEntry
                     {
+                        ModelName = modelName,
                         Section = linkSection,
                         Status = ProcessingStatus.InvalidParameters,
                         Reason = "Не выбрано семейство задания ИОС.",
@@ -74,6 +123,7 @@ namespace FskHoleLayoutKR.Services
                 {
                     entries.Add(new ProcessingLogEntry
                     {
+                        ModelName = modelName,
                         Section = linkSection,
                         OpeningType = task.TaskSymbol.DisplayName,
                         Status = ProcessingStatus.InvalidParameters,
@@ -84,7 +134,7 @@ namespace FskHoleLayoutKR.Services
                 }
 
                 RevitLinkInstance linkInstance = FindLinkInstance(
-                    activeDoc, settings.SelectedLinkedModel, taskDocument);
+                    activeDoc, linkedModel, taskDocument);
 
                 Transform transform = Transform.Identity;
                 string transformError = string.Empty;
@@ -115,6 +165,7 @@ namespace FskHoleLayoutKR.Services
                 {
                     entries.Add(new ProcessingLogEntry
                     {
+                        ModelName = modelName,
                         Section = linkSection,
                         OpeningType = task.TaskSymbol.DisplayName,
                         Status = ProcessingStatus.PlacementFailed,
@@ -125,9 +176,9 @@ namespace FskHoleLayoutKR.Services
                 }
 
                 string sourceModelName = GetSourceModelName(
-                    taskDocument, settings.SelectedLinkedModel, task);
+                    taskDocument, linkedModel, task);
                 string section = GetSection(
-                    settings.SelectedLinkedModel, taskDocument, sourceModelName);
+                    linkedModel, taskDocument, sourceModelName);
 
                 ProcessTaskSymbol(
                     activeDoc,
@@ -135,13 +186,12 @@ namespace FskHoleLayoutKR.Services
                     task,
                     transform,
                     sourceModelName,
+                    modelName,
                     section,
-                    settings.SearchRadiusMm,
+                    searchRadiusMm,
                     processedKeys,
                     entries);
             }
-
-            return entries;
         }
 
         private static void ProcessTaskSymbol(
@@ -150,6 +200,7 @@ namespace FskHoleLayoutKR.Services
             TransferTaskSettings task,
             Transform transform,
             string sourceModelName,
+            string modelName,
             string section,
             double searchRadiusMm,
             HashSet<string> processedKeys,
@@ -171,6 +222,7 @@ namespace FskHoleLayoutKR.Services
             {
                 entries.Add(new ProcessingLogEntry
                 {
+                    ModelName = modelName,
                     Section = section,
                     OpeningType = task.TaskSymbol.DisplayName,
                     Status = ProcessingStatus.InvalidParameters,
@@ -187,6 +239,7 @@ namespace FskHoleLayoutKR.Services
                     TaskElementId = taskInstance.Id.IntegerValue.ToString(CultureInfo.InvariantCulture),
                     Identifier = taskInstance.UniqueId ?? string.Empty,
                     Section = section,
+                    ModelName = modelName,
                     OpeningType = string.Empty,
                     OpeningElementId = string.Empty,
                     Status = ProcessingStatus.Success,
