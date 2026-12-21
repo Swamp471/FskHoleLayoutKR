@@ -39,7 +39,7 @@ namespace FskHoleLayoutKR.Views
             "TitleText",
             typeof(string),
             typeof(TitleBar),
-            new PropertyMetadata("Отверстия"));
+            new PropertyMetadata("Расстановка отверстий"));
 
         public static readonly DependencyProperty ModelNameProperty = DependencyProperty.Register(
             "ModelName",
@@ -196,7 +196,7 @@ namespace FskHoleLayoutKR.Views
             {
                 MessageBox.Show(
                     "Не удалось открыть страницу:\n" + url + "\n\n" + ex.Message,
-                    "Отверстия",
+                    "Расстановка отверстий",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
             }
