@@ -244,15 +244,13 @@
                     <Border Background="{StaticResource AccentBrush}" CornerRadius="6" Margin="14,0,14,0" Padding="8,7">
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="86" SharedSizeGroup="ActionIndex" />
-                                <ColumnDefinition Width="400" SharedSizeGroup="ActionModel" />
-                                <ColumnDefinition Width="340" SharedSizeGroup="ActionTasks" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="125" />
                                 <ColumnDefinition Width="38" />
                                 <ColumnDefinition Width="32" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" FontWeight="SemiBold" Foreground="White" Text="№" />
-                            <TextBlock Grid.Column="1" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Модель с заданиями ИОС" />
-                            <TextBlock Grid.Column="2" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Задания для переноса" />
+                            <TextBlock Grid.Column="0" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Модель с заданиями ИОС" />
+                            <TextBlock Grid.Column="1" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Задания" />
                         </Grid>
                     </Border>
 
@@ -262,30 +260,25 @@
                                 <Border Style="{StaticResource TaskCardBorder}">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="86" SharedSizeGroup="ActionIndex" />
-                                            <ColumnDefinition Width="400" SharedSizeGroup="ActionModel" />
-                                            <ColumnDefinition Width="340" SharedSizeGroup="ActionTasks" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="125" />
                                             <ColumnDefinition Width="38" />
                                             <ColumnDefinition Width="32" />
                                         </Grid.ColumnDefinitions>
 
-                                        <TextBlock Grid.Column="0" VerticalAlignment="Center" FontWeight="SemiBold"
-                                                   Foreground="#444444" Text="{Binding Title}" />
-
-                                        <ComboBox Grid.Column="1" Margin="0,0,8,0"
+                                        <ComboBox Grid.Column="0" Margin="0,0,8,0"
                                                   ItemsSource="{Binding AvailableModels}"
                                                   SelectedItem="{Binding LinkedModel, Mode=OneWay}"
                                                   SelectionChanged="ActionModelCombo_SelectionChanged" />
 
-                                        <Button Grid.Column="2" Width="200" Height="30" Margin="0,0,8,0"
-                                                HorizontalAlignment="Left"
+                                        <Button Grid.Column="1" Height="30" Margin="0,0,8,0"
                                                 Style="{StaticResource ContentAccentButton}"
                                                 Content="Задания..."
                                                 IsEnabled="{Binding HasModel}"
                                                 Tag="{Binding}"
                                                 Click="ConfigureAction_Click" />
 
-                                        <TextBlock Grid.Column="3" VerticalAlignment="Center"
+                                        <TextBlock Grid.Column="2" VerticalAlignment="Center"
                                                    HorizontalAlignment="Center"
                                                    FontSize="15"
                                                    ToolTip="{Binding ConfigurationText}">
@@ -302,7 +295,7 @@
                                             </TextBlock.Style>
                                         </TextBlock>
 
-                                        <Button Grid.Column="4"
+                                        <Button Grid.Column="3"
                                                 Style="{StaticResource DeleteButton}"
                                                 Content="✕"
                                                 ToolTip="Удалить действие"

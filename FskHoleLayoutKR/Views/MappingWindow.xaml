@@ -378,13 +378,19 @@
                     </Style.Triggers>
                 </Style>
             </Border.Style>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Width="160" Height="36"
-                        Style="{StaticResource ContentAccentButton}"
-                        IsDefault="True"
-                        Content="Сохранить"
-                        Click="OkButton_Click" />
-            </StackPanel>
+            <Grid>
+                <TextBlock HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                           Margin="-12,0,0,-6"
+                           FontSize="11" Foreground="{StaticResource TextMutedBrush}"
+                           Text="{Binding DllVersion}" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Width="160" Height="36"
+                            Style="{StaticResource ContentAccentButton}"
+                            IsDefault="True"
+                            Content="Сохранить"
+                            Click="OkButton_Click" />
+                </StackPanel>
+            </Grid>
         </Border>
         </Grid>
     </Border>

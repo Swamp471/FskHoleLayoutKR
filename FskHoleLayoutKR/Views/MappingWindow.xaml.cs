@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Windows;
 using System.Windows.Input;
@@ -22,6 +23,8 @@ namespace FskHoleLayoutKR.Views
         private readonly ObservableCollection<ParameterMappingRow> _otherRows;
         private bool _sizeRefreshEnabled;
 
+        public string DllVersion { get; private set; }
+
         public MappingWindow(
             TransferTaskRow row,
             IEnumerable<ParameterOption> sourceOptions,
@@ -29,6 +32,8 @@ namespace FskHoleLayoutKR.Views
             string modelName = null)
         {
             InitializeComponent();
+
+            DllVersion = "ver. " + FileVersionInfo.GetVersionInfo(typeof(App).Assembly.Location).FileVersion;
 
             HeaderBar.ModelName = string.IsNullOrWhiteSpace(modelName) ? "—" : modelName;
 

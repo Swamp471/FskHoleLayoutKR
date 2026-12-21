@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -28,12 +29,16 @@ namespace FskHoleLayoutKR.Views
 
         public List<TransferTaskRow> SavedTasks { get; private set; }
 
+        public string DllVersion { get; private set; }
+
         public ActionTasksWindow(
             TransferActionRow action,
             IEnumerable<FamilyOption> taskSymbols,
             IEnumerable<FamilyOption> openingSymbols)
         {
             InitializeComponent();
+
+            DllVersion = "ver. " + FileVersionInfo.GetVersionInfo(typeof(App).Assembly.Location).FileVersion;
 
             _action = action;
             _allTaskSymbols = taskSymbols == null
@@ -375,12 +380,6 @@ namespace FskHoleLayoutKR.Views
 
             SavedTasks = Tasks.Select(row => row.Clone()).ToList();
             DialogResult = true;
-            Close();
-        }
-
-        private void CancelButton_Click(object sender, RoutedEventArgs e)
-        {
-            DialogResult = false;
             Close();
         }
 
