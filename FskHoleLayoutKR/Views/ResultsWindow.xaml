@@ -97,9 +97,10 @@
                            TextWrapping="Wrap"
                            Text="Журнал обработки заданий. Результат можно выгрузить в Excel." />
 
-                <Border Grid.Row="1"
+                <Border x:Name="LogGridBorder"
+                        Grid.Row="1"
                         Background="White" BorderBrush="{StaticResource BorderBrushSoft}"
-                        BorderThickness="1" CornerRadius="8" Padding="1">
+                        BorderThickness="1" CornerRadius="8" Padding="0">
                 <DataGrid x:Name="LogGrid"
                       AutoGenerateColumns="False"
                       IsReadOnly="True"
@@ -108,12 +109,12 @@
                       CanUserSortColumns="True"
                       GridLinesVisibility="Horizontal"
                       HorizontalGridLinesBrush="#ABADB3"
-                      BorderBrush="#ABADB3"
-                      BorderThickness="1"
+                      BorderThickness="0"
                       Background="White"
                       RowBackground="White"
                       RowHeight="30"
-                      AlternatingRowBackground="#FAFAFA">
+                      AlternatingRowBackground="#FAFAFA"
+                      SizeChanged="LogGrid_SizeChanged">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Id задания" Binding="{Binding TaskElementId}" Width="110"
                                         ElementStyle="{StaticResource CellTextStyle}" />

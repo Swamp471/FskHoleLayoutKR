@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Media;
 using Microsoft.Win32;
 using FskHoleLayoutKR.Models;
 using FskHoleLayoutKR.Services;
@@ -114,6 +115,18 @@ namespace FskHoleLayoutKR.Views
 
             if (_entriesView != null)
                 _entriesView.Refresh();
+        }
+
+        private void LogGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            var grid = sender as DataGrid;
+            if (grid == null || grid.ActualWidth <= 0 || grid.ActualHeight <= 0)
+                return;
+
+            // Обрезаем содержимое таблицы по тем же радиусам, что и её рамка,
+            // чтобы шапка и строки не выходили за скруглённые углы.
+            grid.Clip = new RectangleGeometry(
+                new Rect(0, 0, grid.ActualWidth, grid.ActualHeight), 7, 7);
         }
 
         private void ExportButton_Click(object sender, RoutedEventArgs e)
