@@ -34,7 +34,8 @@ namespace FskHoleLayoutKR.Views
         public ActionTasksWindow(
             TransferActionRow action,
             IEnumerable<FamilyOption> taskSymbols,
-            IEnumerable<FamilyOption> openingSymbols)
+            IEnumerable<FamilyOption> openingSymbols,
+            string modelName = null)
         {
             InitializeComponent();
 
@@ -57,10 +58,8 @@ namespace FskHoleLayoutKR.Views
 
             DataContext = this;
 
-            string modelName = action.LinkedModel == null
-                ? "—"
-                : (string.IsNullOrWhiteSpace(action.LinkedModel.Name) ? "—" : action.LinkedModel.Name);
-            HeaderBar.ModelName = modelName;
+            // В шапке — текущая модель КР, как в главном окне и остальных окнах плагина.
+            HeaderBar.ModelName = string.IsNullOrWhiteSpace(modelName) ? "—" : modelName;
             ActionText.Text = "Модель с заданиями ИОС: " +
                 (action.LinkedModel == null ? "не выбрана" : action.LinkedModel.ToString());
 

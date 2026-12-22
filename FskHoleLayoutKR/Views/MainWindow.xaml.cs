@@ -383,7 +383,7 @@ namespace FskHoleLayoutKR.Views
 
             try
             {
-                var window = new ActionTasksWindow(row, _allTaskSymbols, _openingSymbols)
+                var window = new ActionTasksWindow(row, _allTaskSymbols, _openingSymbols, ModelName)
                 {
                     Owner = this
                 };
