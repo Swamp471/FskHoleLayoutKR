@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
 using FskHoleLayoutKR.Models;
@@ -44,6 +45,14 @@ namespace FskHoleLayoutKR.Services
             // одно и то же задание в разных действиях не создаёт дубликат.
             HashSet<string> processedKeys = CollectProcessedKeys(activeDoc);
 
+            // Семейства отверстий активируются один раз до обработки, чтобы не
+            // выполнять проверку и активацию внутри каждой транзакции.
+            ActivateOpeningSymbols(activeDoc, settings.Actions);
+
+            // Контекст прохода кэширует экземпляры заданий, параметры семейств
+            // отверстий, стены/плиты и уровни активной модели.
+            var context = new ProcessingContext(activeDoc, processedKeys);
+
             foreach (TransferActionSettings action in settings.Actions)
             {
                 if (action == null)
@@ -51,7 +60,7 @@ namespace FskHoleLayoutKR.Services
 
                 try
                 {
-                    ProcessAction(activeDoc, action, settings.SearchRadiusMm, processedKeys, entries);
+                    ProcessAction(context, action, settings.SearchRadiusMm, entries);
                 }
                 catch (Exception ex)
                 {
@@ -70,13 +79,97 @@ namespace FskHoleLayoutKR.Services
             return entries;
         }
 
-        private static void ProcessAction(
+        /// <summary>
+        /// Активирует все семейства отверстий КР, которые используются в действиях,
+        /// одной транзакцией до начала обработки.
+        /// </summary>
+        private static void ActivateOpeningSymbols(
             Document activeDoc,
+            IEnumerable<TransferActionSettings> actions)
+        {
+            if (activeDoc == null || actions == null)
+                return;
+
+            var symbols = new List<FamilySymbol>();
+            var seen = new HashSet<int>();
+
+            foreach (TransferActionSettings action in actions)
+            {
+                if (action == null || action.Tasks == null)
+                    continue;
+
+                foreach (TransferTaskSettings task in action.Tasks)
+                {
+                    if (task == null || task.OpeningSymbol == null ||
+                        task.OpeningSymbol.Symbol == null)
+                    {
+                        continue;
+                    }
+
+                    FamilySymbol symbol = task.OpeningSymbol.Symbol;
+                    try
+                    {
+                        if (!ReferenceEquals(symbol.Document, activeDoc))
+                            continue;
+                        if (symbol.IsActive)
+                            continue;
+                    }
+                    catch (Exception)
+                    {
+                        continue;
+                    }
+
+                    if (!seen.Add(symbol.Id.IntegerValue))
+                        continue;
+
+                    symbols.Add(symbol);
+                }
+            }
+
+            if (symbols.Count == 0)
+                return;
+
+            Transaction transaction = null;
+            try
+            {
+                transaction = new Transaction(activeDoc, "Расстановка отверстий: активация семейств");
+                transaction.Start();
+
+                foreach (FamilySymbol symbol in symbols)
+                {
+                    if (!symbol.IsActive)
+                        symbol.Activate();
+                }
+
+                transaction.Commit();
+            }
+            catch (Exception)
+            {
+                if (transaction != null && transaction.HasStarted() && !transaction.HasEnded())
+                {
+                    try
+                    {
+                        transaction.RollBack();
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+            }
+            finally
+            {
+                if (transaction != null)
+                    transaction.Dispose();
+            }
+        }
+
+        private static void ProcessAction(
+            ProcessingContext context,
             TransferActionSettings action,
             double searchRadiusMm,
-            HashSet<string> processedKeys,
             List<ProcessingLogEntry> entries)
         {
+            Document activeDoc = context.ActiveDoc;
             LinkedModelInfo linkedModel = action.LinkedModel;
             string modelName = linkedModel == null ? string.Empty : (linkedModel.Name ?? string.Empty);
             string linkSection = linkedModel == null ? string.Empty : linkedModel.Section;
@@ -181,7 +274,7 @@ namespace FskHoleLayoutKR.Services
                     linkedModel, taskDocument, sourceModelName);
 
                 ProcessTaskSymbol(
-                    activeDoc,
+                    context,
                     taskDocument,
                     task,
                     transform,
@@ -189,13 +282,12 @@ namespace FskHoleLayoutKR.Services
                     modelName,
                     section,
                     searchRadiusMm,
-                    processedKeys,
                     entries);
             }
         }
 
         private static void ProcessTaskSymbol(
-            Document activeDoc,
+            ProcessingContext context,
             Document taskDocument,
             TransferTaskSettings task,
             Transform transform,
@@ -203,7 +295,6 @@ namespace FskHoleLayoutKR.Services
             string modelName,
             string section,
             double searchRadiusMm,
-            HashSet<string> processedKeys,
             List<ProcessingLogEntry> entries)
         {
             FamilySymbol taskSymbol = task.TaskSymbol.Symbol;
@@ -211,12 +302,7 @@ namespace FskHoleLayoutKR.Services
             List<FamilyInstance> instances;
             try
             {
-                instances = new FilteredElementCollector(taskDocument)
-                    .OfClass(typeof(FamilyInstance))
-                    .Cast<FamilyInstance>()
-                    .Where(fi => fi.Symbol != null &&
-                                 fi.Symbol.Id.IntegerValue == taskSymbol.Id.IntegerValue)
-                    .ToList();
+                instances = context.GetTaskInstances(taskDocument, taskSymbol);
             }
             catch (Exception ex)
             {
@@ -231,6 +317,10 @@ namespace FskHoleLayoutKR.Services
                 });
                 return;
             }
+
+            // Проверка структуры сопоставлений и чтение метаданных целевых
+            // параметров выполняются один раз на задание, а не на каждый экземпляр.
+            PreparedTask preparedTask = PrepareTask(context, task);
 
             foreach (FamilyInstance taskInstance in instances)
             {
@@ -249,14 +339,14 @@ namespace FskHoleLayoutKR.Services
                 try
                 {
                     ProcessInstance(
-                        activeDoc,
+                        context,
                         taskInstance,
                         task,
+                        preparedTask,
                         transform,
                         sourceModelName,
                         section,
                         searchRadiusMm * FeetPerMm,
-                        processedKeys,
                         entry);
                 }
                 catch (Exception ex)
@@ -273,14 +363,14 @@ namespace FskHoleLayoutKR.Services
         }
 
         private static void ProcessInstance(
-            Document activeDoc,
+            ProcessingContext context,
             FamilyInstance taskInstance,
             TransferTaskSettings task,
+            PreparedTask preparedTask,
             Transform transform,
             string sourceModelName,
             string section,
             double searchRadiusFeet,
-            HashSet<string> processedKeys,
             ProcessingLogEntry entry)
         {
             var notes = new List<string>();
@@ -291,8 +381,8 @@ namespace FskHoleLayoutKR.Services
             try
             {
                 ProcessInstanceCore(
-                    activeDoc, taskInstance, task, transform, sourceModelName,
-                    section, searchRadiusFeet, processedKeys, entry, notes, diagnostics);
+                    context, taskInstance, task, preparedTask, transform, sourceModelName,
+                    section, searchRadiusFeet, entry, notes, diagnostics);
             }
             catch (Exception ex)
             {
@@ -316,23 +406,24 @@ namespace FskHoleLayoutKR.Services
         }
 
         private static void ProcessInstanceCore(
-            Document activeDoc,
+            ProcessingContext context,
             FamilyInstance taskInstance,
             TransferTaskSettings task,
+            PreparedTask preparedTask,
             Transform transform,
             string sourceModelName,
             string section,
             double searchRadiusFeet,
-            HashSet<string> processedKeys,
             ProcessingLogEntry entry,
             List<string> notes,
             List<string> diagnostics)
         {
+            Document activeDoc = context.ActiveDoc;
             string uniqueId = taskInstance.UniqueId ?? string.Empty;
             string key = MakeKey(sourceModelName, uniqueId);
 
             // Повторный запуск: отверстие с этим заданием уже создано.
-            if (!string.IsNullOrEmpty(uniqueId) && processedKeys.Contains(key))
+            if (!string.IsNullOrEmpty(uniqueId) && context.ProcessedKeys.Contains(key))
             {
                 entry.Status = ProcessingStatus.AlreadyProcessed;
                 entry.Reason = "Отверстие для этого задания уже создано ранее.";
@@ -355,9 +446,17 @@ namespace FskHoleLayoutKR.Services
                 string.Format(CultureInfo.CurrentCulture, "; поворот {0:0.0}°.", rotation * 180.0 / Math.PI));
             int pointDiagnosticIndex = diagnostics.Count - 1;
 
+            if (!string.IsNullOrEmpty(preparedTask.StructureError))
+            {
+                entry.Status = ProcessingStatus.InvalidParameters;
+                entry.Reason = preparedTask.StructureError;
+                diagnostics.Insert(0, "Этап: проверка сопоставлений параметров.");
+                return;
+            }
+
             List<ParameterWrite> writes;
             string mappingError;
-            if (!TryBuildWriteOperations(taskInstance, task, notes, out writes, out mappingError))
+            if (!TryBuildWriteOperations(taskInstance, preparedTask, notes, out writes, out mappingError))
             {
                 entry.Status = ProcessingStatus.InvalidParameters;
                 entry.Reason = mappingError;
@@ -380,7 +479,7 @@ namespace FskHoleLayoutKR.Services
             string matchError;
             string hostDetails;
             HostMatch match = FindHost(
-                activeDoc, point, searchRadiusFeet,
+                context, point, searchRadiusFeet,
                 out matchError, out hostDetails, out bool anyHostElement);
             if (match == null)
             {
@@ -406,7 +505,7 @@ namespace FskHoleLayoutKR.Services
                 match.FaceDistance / FeetPerMm,
                 match.PlanDistance / FeetPerMm));
 
-            Level level = ResolveLevel(activeDoc, match.Element, point);
+            Level level = ResolveLevel(activeDoc, match.Element, point, context.Levels);
             diagnostics.Add(string.Format(
                 "Уровень основы: «{0}».",
                 level == null ? "не определён" : level.Name));
@@ -511,11 +610,13 @@ namespace FskHoleLayoutKR.Services
                 // поворот вокруг глобальной Z увёл бы отверстие с плоскости основы.
                 if (!IsWorkPlaneBased(openingSymbol))
                     ApplyRotation(activeDoc, opening, point, rotation);
-                activeDoc.Regenerate();
+
+                // Transaction.Commit сам регенерирует модель — отдельный
+                // Regenerate перед коммитом не нужен.
                 transaction.Commit();
 
                 if (!string.IsNullOrEmpty(uniqueId))
-                    processedKeys.Add(key);
+                    context.ProcessedKeys.Add(key);
 
                 entry.Status = ProcessingStatus.Success;
                 entry.OpeningElementId = opening.Id.IntegerValue.ToString(CultureInfo.InvariantCulture);
@@ -632,9 +733,54 @@ namespace FskHoleLayoutKR.Services
                 transform.Origin.Z / FeetPerMm);
         }
 
+        /// <summary>
+        /// Готовит данные задания один раз перед обходом экземпляров:
+        /// проверяет структуру сопоставлений и читает метаданные целевых параметров.
+        /// </summary>
+        private static PreparedTask PrepareTask(
+            ProcessingContext context,
+            TransferTaskSettings task)
+        {
+            var prepared = new PreparedTask();
+
+            if (task == null || task.OpeningSymbol == null || task.OpeningSymbol.Symbol == null)
+            {
+                prepared.StructureError = "Не выбрано семейство отверстия КР.";
+                return prepared;
+            }
+
+            string error;
+            // Те же правила, что в окнах: габаритные строки обязательны,
+            // пустые дополнительные строки допустимы.
+            if (!MappingValidation.ValidateStructure(task.Mappings, out error))
+            {
+                prepared.StructureError = error;
+                return prepared;
+            }
+
+            FamilySymbol openingSymbol = task.OpeningSymbol.Symbol;
+
+            foreach (ParameterMappingRow mapping in task.Mappings)
+            {
+                if (MappingValidation.IsEmpty(mapping))
+                    continue;
+
+                prepared.Mappings.Add(new PreparedMapping
+                {
+                    SourceParameter = mapping.SourceParameter,
+                    TargetParameter = mapping.TargetParameter,
+                    IsDimensional = mapping.IsDimensional,
+                    Target = context.GetTargetParameterInfo(
+                        openingSymbol, mapping.TargetParameter)
+                });
+            }
+
+            return prepared;
+        }
+
         private static bool TryBuildWriteOperations(
             FamilyInstance taskInstance,
-            TransferTaskSettings task,
+            PreparedTask task,
             List<string> notes,
             out List<ParameterWrite> writes,
             out string error)
@@ -642,22 +788,8 @@ namespace FskHoleLayoutKR.Services
             writes = new List<ParameterWrite>();
             error = string.Empty;
 
-            if (task.OpeningSymbol == null || task.OpeningSymbol.Symbol == null)
+            foreach (PreparedMapping mapping in task.Mappings)
             {
-                error = "Не выбрано семейство отверстия КР.";
-                return false;
-            }
-
-            // Те же правила, что в окнах: габаритные строки обязательны,
-            // пустые дополнительные строки допустимы.
-            if (!MappingValidation.ValidateStructure(task.Mappings, out error))
-                return false;
-
-            foreach (ParameterMappingRow mapping in task.Mappings)
-            {
-                if (MappingValidation.IsEmpty(mapping))
-                    continue;
-
                 string pair = string.Format("«{0} → {1}»",
                     mapping.SourceParameter, mapping.TargetParameter);
 
@@ -702,10 +834,9 @@ namespace FskHoleLayoutKR.Services
                     return false;
                 }
 
-                Parameter targetPrototype = FindParameterOnSymbol(
-                    task.OpeningSymbol.Symbol, mapping.TargetParameter);
+                TargetParameterInfo target = mapping.Target;
 
-                if (targetPrototype == null)
+                if (target == null)
                 {
                     if (!mapping.IsDimensional)
                     {
@@ -721,7 +852,7 @@ namespace FskHoleLayoutKR.Services
                     return false;
                 }
 
-                if (targetPrototype.IsReadOnly)
+                if (target.IsReadOnly)
                 {
                     if (!mapping.IsDimensional)
                     {
@@ -738,11 +869,10 @@ namespace FskHoleLayoutKR.Services
                 }
 
                 ParameterType sourceType = GetParameterType(source);
-                ParameterType targetType = GetParameterType(targetPrototype);
 
                 if (sourceType != ParameterType.Invalid &&
-                    targetType != ParameterType.Invalid &&
-                    !ParameterCompatibility.IsCompatible(sourceType, targetType))
+                    target.ParameterType != ParameterType.Invalid &&
+                    !ParameterCompatibility.IsCompatible(sourceType, target.ParameterType))
                 {
                     if (!mapping.IsDimensional)
                     {
@@ -757,7 +887,7 @@ namespace FskHoleLayoutKR.Services
                     return false;
                 }
 
-                if (!CanWriteStorage(source, targetPrototype))
+                if (!CanWriteStorage(source, target.StorageType))
                 {
                     if (!mapping.IsDimensional)
                     {
@@ -938,10 +1068,14 @@ namespace FskHoleLayoutKR.Services
             return best;
         }
 
-        private static HostMatch BuildWallMatch(Element element, XYZ point, double searchRadiusFeet)
+        private static HostMatch BuildWallMatch(
+            Element element,
+            XYZ point,
+            double searchRadiusFeet,
+            BoundingBoxXYZ bounds)
         {
             var wall = element as Wall;
-            if (wall == null)
+            if (wall == null || bounds == null)
                 return null;
 
             double halfWidth = GetHalfWidth(element);
@@ -981,11 +1115,7 @@ namespace FskHoleLayoutKR.Services
             if (!hasAxis)
             {
                 // Стены без осевой линии (витражи, in-place) — откат на габаритную рамку.
-                BoundingBoxXYZ box = GetWorldBoundingBox(element);
-                if (box == null)
-                    return null;
-
-                axisDistance = DistanceToBox(point, box);
+                axisDistance = DistanceToBox(point, bounds);
                 halfWidth = 0;
             }
 
@@ -1001,12 +1131,10 @@ namespace FskHoleLayoutKR.Services
             if (projection == null || projection.Distance > searchRadiusFeet)
                 return null;
 
-            BoundingBoxXYZ bounds = GetWorldBoundingBox(element);
-
             // Высота: точка должна попадать в пределы стены по Z.
-            bool insideHeight = bounds == null ||
-                (point.Z >= bounds.Min.Z - HostContainmentTolerance &&
-                 point.Z <= bounds.Max.Z + HostContainmentTolerance);
+            bool insideHeight =
+                point.Z >= bounds.Min.Z - HostContainmentTolerance &&
+                point.Z <= bounds.Max.Z + HostContainmentTolerance;
 
             bool insideThickness =
                 axisDistance <= halfWidth + HostContainmentTolerance;
@@ -1021,7 +1149,7 @@ namespace FskHoleLayoutKR.Services
                 Normal = projection.Normal,
                 FaceDistance = projection.Distance,
                 PlanDistance = Math.Max(0, axisDistance - halfWidth),
-                Volume = bounds == null ? 0 : BoxVolume(bounds),
+                Volume = BoxVolume(bounds),
                 IsContained = insideThickness && insideHeight
             };
         }
@@ -1029,9 +1157,9 @@ namespace FskHoleLayoutKR.Services
         private static HostMatch BuildFloorMatch(
             Element element,
             XYZ point,
-            double searchRadiusFeet)
+            double searchRadiusFeet,
+            BoundingBoxXYZ bounds)
         {
-            BoundingBoxXYZ bounds = GetWorldBoundingBox(element);
             if (bounds == null)
                 return null;
 
@@ -1080,7 +1208,7 @@ namespace FskHoleLayoutKR.Services
         }
 
         private static HostMatch FindHost(
-            Document document,
+            ProcessingContext context,
             XYZ point,
             double searchRadiusFeet,
             out string reason,
@@ -1091,50 +1219,52 @@ namespace FskHoleLayoutKR.Services
             details = string.Empty;
             anyHostElement = false;
 
-            // Быстрый отсев средствами Revit: в выборку попадают только элементы,
-            // габаритная рамка которых пересекает куб «радиус поиска» вокруг точки задания.
-            // Ищем одновременно и стены, и плиты — ближайшая конструкция становится основой.
+            // Отсев по заранее собранным габаритным рамкам стен и плит:
+            // не пересобираем FilteredElementCollector на каждый экземпляр задания.
             double margin = searchRadiusFeet + HostContainmentTolerance;
-            var outline = new Outline(
-                new XYZ(point.X - margin, point.Y - margin, point.Z - margin),
-                new XYZ(point.X + margin, point.Y + margin, point.Z + margin));
+            double minX = point.X - margin;
+            double maxX = point.X + margin;
+            double minY = point.Y - margin;
+            double maxY = point.Y + margin;
+            double minZ = point.Z - margin;
+            double maxZ = point.Z + margin;
 
             var contained = new List<HostMatch>();
             var nearby = new List<HostMatch>();
             bool anyElement = false;
 
-            foreach (OpeningHostType hostType in new[] { OpeningHostType.Wall, OpeningHostType.Floor })
+            foreach (HostCandidate candidate in context.HostCandidates)
             {
-                BuiltInCategory category = hostType == OpeningHostType.Wall
-                    ? BuiltInCategory.OST_Walls
-                    : BuiltInCategory.OST_Floors;
+                BoundingBoxXYZ bounds = candidate.Bounds;
+                if (bounds == null)
+                    continue;
 
-                FilteredElementCollector collector = new FilteredElementCollector(document)
-                    .OfCategory(category)
-                    .WhereElementIsNotElementType()
-                    .WherePasses(new BoundingBoxIntersectsFilter(outline));
-
-                foreach (Element element in collector)
+                // Габаритная рамка не пересекает куб «радиус поиска» вокруг точки задания.
+                if (bounds.Max.X < minX || bounds.Min.X > maxX ||
+                    bounds.Max.Y < minY || bounds.Min.Y > maxY ||
+                    bounds.Max.Z < minZ || bounds.Min.Z > maxZ)
                 {
-                    anyElement = true;
-
-                    HostMatch match = hostType == OpeningHostType.Wall
-                        ? BuildWallMatch(element, point, searchRadiusFeet)
-                        : BuildFloorMatch(element, point, searchRadiusFeet);
-
-                    if (match == null)
-                        continue;
-
-                    // Для стены проекция точки на грань не должна «уезжать» дальше лимита поиска.
-                    // У плиты ограничение по Z уже проверено при построении совпадения.
-                    if (hostType == OpeningHostType.Wall && match.FaceDistance > searchRadiusFeet)
-                        continue;
-
-                    if (match.IsContained)
-                        contained.Add(match);
-                    else if (match.PlanDistance <= searchRadiusFeet)
-                        nearby.Add(match);
+                    continue;
                 }
+
+                anyElement = true;
+
+                HostMatch match = candidate.HostType == OpeningHostType.Wall
+                    ? BuildWallMatch(candidate.Element, point, searchRadiusFeet, bounds)
+                    : BuildFloorMatch(candidate.Element, point, searchRadiusFeet, bounds);
+
+                if (match == null)
+                    continue;
+
+                // Для стены проекция точки на грань не должна «уезжать» дальше лимита поиска.
+                // У плиты ограничение по Z уже проверено при построении совпадения.
+                if (candidate.HostType == OpeningHostType.Wall && match.FaceDistance > searchRadiusFeet)
+                    continue;
+
+                if (match.IsContained)
+                    contained.Add(match);
+                else if (match.PlanDistance <= searchRadiusFeet)
+                    nearby.Add(match);
             }
 
             HostMatch best = null;
@@ -1171,17 +1301,17 @@ namespace FskHoleLayoutKR.Services
                     "В радиусе {0:0} мм не найдена стена или плита перекрытия.",
                     searchRadiusFeet / FeetPerMm);
 
-            details = BuildHostNotFoundDetails(document, point);
+            details = BuildHostNotFoundDetails(context, point);
             return null;
         }
 
         /// <summary>
         /// Диагностика для отчёта: координаты точки задания в активной модели
         /// и фактическое расстояние до ближайшей стены или плиты.
-        /// Помогает отличить ограничение радиуса 100 мм от ошибки координат/связи.
+        /// Использует тот же кэш габаритных рамок, без повторных выборок из модели.
         /// </summary>
         private static string BuildHostNotFoundDetails(
-            Document document,
+            ProcessingContext context,
             XYZ point)
         {
             string pointText = string.Format(
@@ -1191,69 +1321,48 @@ namespace FskHoleLayoutKR.Services
                 point.Y / FeetPerMm,
                 point.Z / FeetPerMm);
 
-            double[] marginsMm = { 1000, 5000, 10000, 25000, 50000, 100000 };
-            foreach (double marginMm in marginsMm)
+            Element nearest = null;
+            OpeningHostType nearestType = OpeningHostType.Wall;
+            double nearestDistance = double.MaxValue;
+
+            try
             {
-                double margin = marginMm * FeetPerMm;
-                var outline = new Outline(
-                    new XYZ(point.X - margin, point.Y - margin, point.Z - margin),
-                    new XYZ(point.X + margin, point.Y + margin, point.Z + margin));
-
-                Element nearest = null;
-                OpeningHostType nearestType = OpeningHostType.Wall;
-                double nearestDistance = double.MaxValue;
-
-                try
+                foreach (HostCandidate candidate in context.HostCandidates)
                 {
-                    foreach (OpeningHostType hostType in new[] { OpeningHostType.Wall, OpeningHostType.Floor })
+                    BoundingBoxXYZ bounds = candidate.Bounds;
+                    if (bounds == null)
+                        continue;
+
+                    double distance = DistanceToBox(point, bounds);
+                    if (distance < nearestDistance)
                     {
-                        BuiltInCategory category = hostType == OpeningHostType.Wall
-                            ? BuiltInCategory.OST_Walls
-                            : BuiltInCategory.OST_Floors;
-
-                        FilteredElementCollector collector = new FilteredElementCollector(document)
-                            .OfCategory(category)
-                            .WhereElementIsNotElementType()
-                            .WherePasses(new BoundingBoxIntersectsFilter(outline));
-
-                        foreach (Element element in collector)
-                        {
-                            BoundingBoxXYZ bounds = GetWorldBoundingBox(element);
-                            if (bounds == null)
-                                continue;
-
-                            double distance = DistanceToBox(point, bounds);
-                            if (distance < nearestDistance)
-                            {
-                                nearestDistance = distance;
-                                nearest = element;
-                                nearestType = hostType;
-                            }
-                        }
+                        nearestDistance = distance;
+                        nearest = candidate.Element;
+                        nearestType = candidate.HostType;
                     }
                 }
-                catch (Exception)
-                {
-                    return pointText;
-                }
+            }
+            catch (Exception)
+            {
+                return pointText;
+            }
 
-                if (nearest != null)
-                {
-                    string hostName = GetHostName(nearestType);
-                    string nearestText = nearestDistance <= HostContainmentTolerance
-                        ? string.Format(
-                            CultureInfo.CurrentCulture,
-                            "Точка попадает в габаритную рамку ближайшей конструкции «{0}» (Id {1}), но грань не подошла.",
-                            hostName, nearest.Id.IntegerValue)
-                        : string.Format(
-                            CultureInfo.CurrentCulture,
-                            "Ближайшая конструкция «{0}» в активной модели — {1:0.0} м (Id {2}).",
-                            hostName,
-                            nearestDistance / FeetPerMm / 1000.0,
-                            nearest.Id.IntegerValue);
+            if (nearest != null && nearestDistance <= 100000.0 * FeetPerMm)
+            {
+                string hostName = GetHostName(nearestType);
+                string nearestText = nearestDistance <= HostContainmentTolerance
+                    ? string.Format(
+                        CultureInfo.CurrentCulture,
+                        "Точка попадает в габаритную рамку ближайшей конструкции «{0}» (Id {1}), но грань не подошла.",
+                        hostName, nearest.Id.IntegerValue)
+                    : string.Format(
+                        CultureInfo.CurrentCulture,
+                        "Ближайшая конструкция «{0}» в активной модели — {1:0.0} м (Id {2}).",
+                        hostName,
+                        nearestDistance / FeetPerMm / 1000.0,
+                        nearest.Id.IntegerValue);
 
-                    return pointText + " " + nearestText;
-                }
+                return pointText + " " + nearestText;
             }
 
             return pointText + " " + string.Format(
@@ -1340,7 +1449,11 @@ namespace FskHoleLayoutKR.Services
             }
         }
 
-        private static Level ResolveLevel(Document document, Element host, XYZ point)
+        private static Level ResolveLevel(
+            Document document,
+            Element host,
+            XYZ point,
+            IList<Level> cachedLevels)
         {
             if (host != null && host.LevelId != ElementId.InvalidElementId)
             {
@@ -1349,11 +1462,15 @@ namespace FskHoleLayoutKR.Services
                     return hostLevel;
             }
 
-            List<Level> levels = new FilteredElementCollector(document)
-                .OfClass(typeof(Level))
-                .Cast<Level>()
-                .OrderBy(level => level.Elevation)
-                .ToList();
+            IList<Level> levels = cachedLevels;
+            if (levels == null)
+            {
+                levels = new FilteredElementCollector(document)
+                    .OfClass(typeof(Level))
+                    .Cast<Level>()
+                    .OrderBy(level => level.Elevation)
+                    .ToList();
+            }
 
             if (levels.Count == 0)
                 return null;
@@ -1533,129 +1650,6 @@ namespace FskHoleLayoutKR.Services
             return null;
         }
 
-        private static Parameter FindParameterOnSymbol(FamilySymbol symbol, string name)
-        {
-            if (symbol == null)
-                return null;
-
-            Parameter parameter = FindParameterInCollection(symbol.Parameters, name);
-            if (parameter != null)
-                return parameter;
-
-            if (symbol.Family != null)
-            {
-                parameter = FindParameterInCollection(symbol.Family.Parameters, name);
-                if (parameter != null)
-                    return parameter;
-            }
-
-            // Параметры экземпляра: берём с размещённого образца или временного экземпляра.
-            return FindParameterOnSampleInstance(symbol, name);
-        }
-
-        private static Parameter FindParameterOnSampleInstance(FamilySymbol symbol, string name)
-        {
-            if (symbol == null || symbol.Document == null)
-                return null;
-
-            FamilyInstance sample = FindSampleInstance(symbol);
-            Transaction tempTx = null;
-
-            if (sample == null && CanCreateTemporaryInstance(symbol))
-            {
-                tempTx = new Transaction(symbol.Document, "FSK: чтение параметров экземпляра отверстия");
-                try
-                {
-                    tempTx.Start();
-                    if (!symbol.IsActive)
-                        symbol.Activate();
-
-                    sample = TryCreateTemporaryInstance(symbol.Document, symbol);
-                    if (sample == null)
-                    {
-                        tempTx.RollBack();
-                        tempTx.Dispose();
-                        tempTx = null;
-                    }
-                }
-                catch (Exception)
-                {
-                    try
-                    {
-                        if (tempTx.HasStarted() && !tempTx.HasEnded())
-                            tempTx.RollBack();
-                    }
-                    catch (Exception)
-                    {
-                    }
-
-                    if (tempTx != null)
-                        tempTx.Dispose();
-                    tempTx = null;
-                    sample = null;
-                }
-            }
-
-            try
-            {
-                if (sample == null)
-                    return null;
-
-                Parameter parameter = sample.LookupParameter(name);
-                if (parameter != null)
-                    return parameter;
-
-                return FindParameterInCollection(sample.Parameters, name);
-            }
-            finally
-            {
-                if (tempTx != null)
-                {
-                    try
-                    {
-                        if (tempTx.HasStarted() && !tempTx.HasEnded())
-                            tempTx.RollBack();
-                    }
-                    catch (Exception)
-                    {
-                    }
-
-                    tempTx.Dispose();
-                }
-            }
-        }
-
-        private static FamilyInstance FindSampleInstance(FamilySymbol symbol)
-        {
-            if (symbol == null || symbol.Document == null)
-                return null;
-
-            try
-            {
-                List<FamilyInstance> instances = new FilteredElementCollector(symbol.Document)
-                    .OfClass(typeof(FamilyInstance))
-                    .Cast<FamilyInstance>()
-                    .Where(fi => fi.Symbol != null)
-                    .ToList();
-
-                FamilyInstance sameSymbol = instances.FirstOrDefault(fi =>
-                    fi.Symbol.Id.IntegerValue == symbol.Id.IntegerValue);
-                if (sameSymbol != null)
-                    return sameSymbol;
-
-                int familyId = symbol.Family != null ? symbol.Family.Id.IntegerValue : -1;
-                if (familyId < 0)
-                    return null;
-
-                return instances.FirstOrDefault(fi =>
-                    fi.Symbol.Family != null && fi.Symbol.Family.Id.IntegerValue == familyId);
-            }
-            catch (Exception)
-            {
-                return null;
-            }
-        }
-
         private static bool CanCreateTemporaryInstance(FamilySymbol symbol)
         {
             if (symbol == null || symbol.Document == null || symbol.Document.IsReadOnly)
@@ -1784,12 +1778,12 @@ namespace FskHoleLayoutKR.Services
             }
         }
 
-        private static bool CanWriteStorage(Parameter source, Parameter target)
+        private static bool CanWriteStorage(Parameter source, StorageType targetStorage)
         {
-            if (source == null || target == null)
+            if (source == null)
                 return false;
 
-            switch (target.StorageType)
+            switch (targetStorage)
             {
                 case StorageType.String:
                     return source.StorageType == StorageType.String ||
@@ -2099,6 +2093,433 @@ namespace FskHoleLayoutKR.Services
             return Math.Abs((bounds.Max.X - bounds.Min.X) *
                             (bounds.Max.Y - bounds.Min.Y) *
                             (bounds.Max.Z - bounds.Min.Z));
+        }
+
+        private static TargetParameterInfo CreateTargetParameterInfo(Parameter parameter)
+        {
+            if (parameter == null)
+                return null;
+
+            try
+            {
+                bool isReadOnly = false;
+                try
+                {
+                    isReadOnly = parameter.IsReadOnly;
+                }
+                catch (Exception)
+                {
+                    isReadOnly = false;
+                }
+
+                return new TargetParameterInfo
+                {
+                    StorageType = parameter.StorageType,
+                    ParameterType = GetParameterType(parameter),
+                    IsReadOnly = isReadOnly
+                };
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private sealed class ProcessingContext
+        {
+            private readonly Dictionary<Document, Dictionary<int, List<FamilyInstance>>> _taskInstances =
+                new Dictionary<Document, Dictionary<int, List<FamilyInstance>>>(
+                    new ReferenceComparer<Document>());
+
+            private readonly Dictionary<Document, Dictionary<int, FamilyInstance>> _sampleInstances =
+                new Dictionary<Document, Dictionary<int, FamilyInstance>>(
+                    new ReferenceComparer<Document>());
+
+            private readonly Dictionary<int, Dictionary<string, TargetParameterInfo>> _symbolParameters =
+                new Dictionary<int, Dictionary<string, TargetParameterInfo>>();
+
+            public ProcessingContext(Document activeDoc, HashSet<string> processedKeys)
+            {
+                ActiveDoc = activeDoc;
+                ProcessedKeys = processedKeys;
+                HostCandidates = CollectHostCandidates(activeDoc);
+                Levels = CollectLevels(activeDoc);
+            }
+
+            public Document ActiveDoc { get; private set; }
+
+            public HashSet<string> ProcessedKeys { get; private set; }
+
+            public List<HostCandidate> HostCandidates { get; private set; }
+
+            public List<Level> Levels { get; private set; }
+
+            public List<FamilyInstance> GetTaskInstances(Document document, FamilySymbol symbol)
+            {
+                if (document == null || symbol == null)
+                    return new List<FamilyInstance>();
+
+                Dictionary<int, List<FamilyInstance>> bySymbol;
+                if (!_taskInstances.TryGetValue(document, out bySymbol))
+                {
+                    bySymbol = new Dictionary<int, List<FamilyInstance>>();
+                    _taskInstances.Add(document, bySymbol);
+                }
+
+                int symbolId = symbol.Id.IntegerValue;
+                List<FamilyInstance> cached;
+                if (bySymbol.TryGetValue(symbolId, out cached))
+                    return cached;
+
+                // FamilyInstanceFilter — быстрый фильтр Revit: не перебираем все
+                // FamilyInstance связанной модели через управляемый код.
+                List<FamilyInstance> instances = new FilteredElementCollector(document)
+                    .OfClass(typeof(FamilyInstance))
+                    .WherePasses(new FamilyInstanceFilter(document, symbol.Id))
+                    .Cast<FamilyInstance>()
+                    .Where(fi => fi.Symbol != null &&
+                                 fi.Symbol.Id.IntegerValue == symbolId)
+                    .ToList();
+
+                bySymbol[symbolId] = instances;
+                return instances;
+            }
+
+            public TargetParameterInfo GetTargetParameterInfo(FamilySymbol symbol, string name)
+            {
+                if (symbol == null || string.IsNullOrWhiteSpace(name))
+                    return null;
+
+                int symbolId;
+                try
+                {
+                    symbolId = symbol.Id.IntegerValue;
+                }
+                catch (Exception)
+                {
+                    return null;
+                }
+
+                Dictionary<string, TargetParameterInfo> map;
+                if (!_symbolParameters.TryGetValue(symbolId, out map))
+                {
+                    map = BuildSymbolParameterMap(symbol);
+                    _symbolParameters[symbolId] = map;
+                }
+
+                TargetParameterInfo info;
+                return map.TryGetValue(name, out info) ? info : null;
+            }
+
+            private static List<HostCandidate> CollectHostCandidates(Document document)
+            {
+                var result = new List<HostCandidate>();
+                if (document == null)
+                    return result;
+
+                foreach (OpeningHostType hostType in new[] { OpeningHostType.Wall, OpeningHostType.Floor })
+                {
+                    BuiltInCategory category = hostType == OpeningHostType.Wall
+                        ? BuiltInCategory.OST_Walls
+                        : BuiltInCategory.OST_Floors;
+
+                    try
+                    {
+                        foreach (Element element in new FilteredElementCollector(document)
+                            .OfCategory(category)
+                            .WhereElementIsNotElementType())
+                        {
+                            BoundingBoxXYZ bounds;
+                            try
+                            {
+                                bounds = GetWorldBoundingBox(element);
+                            }
+                            catch (Exception)
+                            {
+                                bounds = null;
+                            }
+
+                            if (bounds == null)
+                                continue;
+
+                            result.Add(new HostCandidate
+                            {
+                                Element = element,
+                                HostType = hostType,
+                                Bounds = bounds
+                            });
+                        }
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+
+                return result;
+            }
+
+            private static List<Level> CollectLevels(Document document)
+            {
+                if (document == null)
+                    return new List<Level>();
+
+                try
+                {
+                    return new FilteredElementCollector(document)
+                        .OfClass(typeof(Level))
+                        .Cast<Level>()
+                        .OrderBy(level => level.Elevation)
+                        .ToList();
+                }
+                catch (Exception)
+                {
+                    return new List<Level>();
+                }
+            }
+
+            private Dictionary<string, TargetParameterInfo> BuildSymbolParameterMap(FamilySymbol symbol)
+            {
+                var map = new Dictionary<string, TargetParameterInfo>(StringComparer.OrdinalIgnoreCase);
+
+                try
+                {
+                    AddTargetParameterInfos(symbol.Parameters, map);
+                }
+                catch (Exception)
+                {
+                }
+
+                if (symbol.Family != null)
+                {
+                    try
+                    {
+                        AddTargetParameterInfos(symbol.Family.Parameters, map);
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+
+                FamilyInstance sample = GetSampleInstance(symbol);
+                Transaction tempTransaction = null;
+
+                try
+                {
+                    if (sample == null && CanCreateTemporaryInstance(symbol))
+                    {
+                        tempTransaction = new Transaction(
+                            symbol.Document, "FSK: чтение параметров экземпляра отверстия");
+                        try
+                        {
+                            tempTransaction.Start();
+                            if (!symbol.IsActive)
+                                symbol.Activate();
+
+                            sample = TryCreateTemporaryInstance(symbol.Document, symbol);
+                            if (sample == null)
+                            {
+                                tempTransaction.RollBack();
+                                tempTransaction.Dispose();
+                                tempTransaction = null;
+                            }
+                        }
+                        catch (Exception)
+                        {
+                            try
+                            {
+                                if (tempTransaction != null &&
+                                    tempTransaction.HasStarted() &&
+                                    !tempTransaction.HasEnded())
+                                {
+                                    tempTransaction.RollBack();
+                                }
+                            }
+                            catch (Exception)
+                            {
+                            }
+
+                            if (tempTransaction != null)
+                                tempTransaction.Dispose();
+                            tempTransaction = null;
+                            sample = null;
+                        }
+                    }
+
+                    if (sample != null)
+                    {
+                        try
+                        {
+                            // Параметры экземпляра читаем все сразу с одного образца.
+                            AddTargetParameterInfos(sample.Parameters, map);
+                        }
+                        catch (Exception)
+                        {
+                        }
+                    }
+                }
+                finally
+                {
+                    if (tempTransaction != null)
+                    {
+                        try
+                        {
+                            if (tempTransaction.HasStarted() && !tempTransaction.HasEnded())
+                                tempTransaction.RollBack();
+                        }
+                        catch (Exception)
+                        {
+                        }
+
+                        tempTransaction.Dispose();
+                    }
+                }
+
+                return map;
+            }
+
+            private static void AddTargetParameterInfos(
+                ParameterSet parameters,
+                IDictionary<string, TargetParameterInfo> destination)
+            {
+                if (parameters == null)
+                    return;
+
+                foreach (Parameter parameter in parameters.Cast<Parameter>())
+                {
+                    if (parameter == null || parameter.Definition == null)
+                        continue;
+
+                    string name = parameter.Definition.Name;
+                    if (string.IsNullOrWhiteSpace(name) || destination.ContainsKey(name))
+                        continue;
+
+                    TargetParameterInfo info = CreateTargetParameterInfo(parameter);
+                    if (info != null)
+                        destination.Add(name, info);
+                }
+            }
+
+            private FamilyInstance GetSampleInstance(FamilySymbol symbol)
+            {
+                if (symbol == null || symbol.Document == null)
+                    return null;
+
+                Dictionary<int, FamilyInstance> bySymbol;
+                if (!_sampleInstances.TryGetValue(symbol.Document, out bySymbol))
+                {
+                    bySymbol = new Dictionary<int, FamilyInstance>();
+                    _sampleInstances.Add(symbol.Document, bySymbol);
+                }
+
+                int symbolId = symbol.Id.IntegerValue;
+                if (bySymbol.ContainsKey(symbolId))
+                    return bySymbol[symbolId];
+
+                FamilyInstance sample = FindSampleInstanceFast(symbol);
+                bySymbol[symbolId] = sample;
+                return sample;
+            }
+
+            private static FamilyInstance FindSampleInstanceFast(FamilySymbol symbol)
+            {
+                if (symbol == null || symbol.Document == null)
+                    return null;
+
+                Document document = symbol.Document;
+
+                try
+                {
+                    // Сначала ищем экземпляр того же типоразмера быстрым фильтром.
+                    FamilyInstance sameSymbol = new FilteredElementCollector(document)
+                        .OfClass(typeof(FamilyInstance))
+                        .WherePasses(new FamilyInstanceFilter(document, symbol.Id))
+                        .Cast<FamilyInstance>()
+                        .FirstOrDefault();
+
+                    if (sameSymbol != null)
+                        return sameSymbol;
+
+                    // Затем — любой экземпляр того же семейства (по его типоразмерам).
+                    Family family = symbol.Family;
+                    if (family == null)
+                        return null;
+
+                    foreach (ElementId symbolId in family.GetFamilySymbolIds())
+                    {
+                        if (symbolId == null)
+                            continue;
+
+                        FamilyInstance match = new FilteredElementCollector(document)
+                            .OfClass(typeof(FamilyInstance))
+                            .WherePasses(new FamilyInstanceFilter(document, symbolId))
+                            .Cast<FamilyInstance>()
+                            .FirstOrDefault();
+
+                        if (match != null)
+                            return match;
+                    }
+                }
+                catch (Exception)
+                {
+                }
+
+                return null;
+            }
+        }
+
+        private sealed class PreparedTask
+        {
+            public PreparedTask()
+            {
+                StructureError = string.Empty;
+                Mappings = new List<PreparedMapping>();
+            }
+
+            public string StructureError { get; set; }
+
+            public List<PreparedMapping> Mappings { get; private set; }
+        }
+
+        private sealed class PreparedMapping
+        {
+            public string SourceParameter { get; set; }
+
+            public string TargetParameter { get; set; }
+
+            public bool IsDimensional { get; set; }
+
+            public TargetParameterInfo Target { get; set; }
+        }
+
+        private sealed class TargetParameterInfo
+        {
+            public StorageType StorageType { get; set; }
+
+            public ParameterType ParameterType { get; set; }
+
+            public bool IsReadOnly { get; set; }
+        }
+
+        private sealed class HostCandidate
+        {
+            public Element Element { get; set; }
+
+            public OpeningHostType HostType { get; set; }
+
+            public BoundingBoxXYZ Bounds { get; set; }
+        }
+
+        private sealed class ReferenceComparer<T> : IEqualityComparer<T> where T : class
+        {
+            public bool Equals(T x, T y)
+            {
+                return ReferenceEquals(x, y);
+            }
+
+            public int GetHashCode(T obj)
+            {
+                return obj == null ? 0 : RuntimeHelpers.GetHashCode(obj);
+            }
         }
 
         private sealed class ParameterWrite
