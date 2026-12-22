@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using FskHoleLayoutKR.Models;
 using FskHoleLayoutKR.Services;
 
@@ -95,7 +96,6 @@ namespace FskHoleLayoutKR.Views
 
             Tasks.Add(row);
             Renumber();
-            RefreshWindowSize();
         }
 
         private void Renumber()
@@ -362,7 +362,6 @@ namespace FskHoleLayoutKR.Views
 
             Tasks.Remove(row);
             Renumber();
-            RefreshWindowSize();
         }
 
         private void OkButton_Click(object sender, RoutedEventArgs e)
@@ -382,17 +381,24 @@ namespace FskHoleLayoutKR.Views
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
-            RefreshWindowSize();
-        }
-
-        private void RefreshWindowSize()
-        {
-            if (!IsLoaded || WindowState != WindowState.Normal)
+            if (WindowState != WindowState.Normal)
                 return;
 
-            SizeToContent = SizeToContent.Manual;
-            UpdateLayout();
-            SizeToContent = SizeToContent.WidthAndHeight;
+            // Ждём завершения первичной раскладки с SizeToContent="Height",
+            // затем фиксируем высоту, чтобы окно можно было менять вручную,
+            // а колонки строк рассчитывались по конечной ширине окна.
+            Dispatcher.BeginInvoke(
+                DispatcherPriority.ApplicationIdle,
+                new Action(() =>
+                {
+                    if (WindowState != WindowState.Normal)
+                        return;
+
+                    double initialHeight = ActualHeight;
+                    SizeToContent = SizeToContent.Manual;
+                    if (!double.IsNaN(initialHeight) && initialHeight > 0)
+                        Height = initialHeight;
+                }));
         }
     }
 }
