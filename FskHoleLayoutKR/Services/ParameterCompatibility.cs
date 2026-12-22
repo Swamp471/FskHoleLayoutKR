@@ -47,6 +47,7 @@ namespace FskHoleLayoutKR.Services
         {
             return type == ParameterType.Number ||
                    type == ParameterType.Length ||
+                   type == ParameterType.ReinforcementLength ||
                    type == ParameterType.Area ||
                    type == ParameterType.Volume ||
                    type == ParameterType.Angle ||
