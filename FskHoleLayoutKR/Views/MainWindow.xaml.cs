@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using FskHoleLayoutKR.Models;
 using FskHoleLayoutKR.Services;
 
@@ -21,7 +22,6 @@ namespace FskHoleLayoutKR.Views
         private readonly List<FamilyOption> _allTaskSymbols;
         private readonly List<FamilyOption> _openingSymbols;
         private ProcessingSettings _settings;
-        private bool _sizeRefreshEnabled;
         private bool _suppressModelChange;
 
         public ObservableCollection<TransferActionRow> Actions { get; private set; }
@@ -77,7 +77,6 @@ namespace FskHoleLayoutKR.Views
             RenumberActions();
             RefreshAvailableModels();
             UpdateAddActionState();
-            RefreshWindowSize();
         }
 
         private LinkedModelInfo FindFreeModel()
@@ -441,7 +440,6 @@ namespace FskHoleLayoutKR.Views
             RenumberActions();
             RefreshAvailableModels();
             UpdateAddActionState();
-            RefreshWindowSize();
         }
 
         private void OkButton_Click(object sender, RoutedEventArgs e)
@@ -475,22 +473,28 @@ namespace FskHoleLayoutKR.Views
         }
 
         /// <summary>
-        /// Пересчитывает размеры окна при добавлении/удалении действий.
+        /// Фиксирует стартовую высоту, рассчитанную по содержимому,
+        /// чтобы дальше окно можно было свободно изменять вручную.
         /// </summary>
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
-            _sizeRefreshEnabled = true;
-            RefreshWindowSize();
-        }
-
-        private void RefreshWindowSize()
-        {
-            if (!_sizeRefreshEnabled || !IsLoaded || WindowState != WindowState.Normal)
+            if (WindowState != WindowState.Normal)
                 return;
 
-            SizeToContent = SizeToContent.Manual;
-            UpdateLayout();
-            SizeToContent = SizeToContent.WidthAndHeight;
+            // Ждём завершения первичной раскладки с SizeToContent="Height",
+            // затем фиксируем высоту, чтобы окно можно было менять вручную.
+            Dispatcher.BeginInvoke(
+                DispatcherPriority.ApplicationIdle,
+                new Action(() =>
+                {
+                    if (WindowState != WindowState.Normal)
+                        return;
+
+                    double initialHeight = ActualHeight;
+                    SizeToContent = SizeToContent.Manual;
+                    if (!double.IsNaN(initialHeight) && initialHeight > 0)
+                        Height = initialHeight;
+                }));
         }
     }
 }

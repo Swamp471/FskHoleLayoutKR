@@ -211,7 +211,7 @@
         <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
@@ -220,6 +220,10 @@
                         TitleText="Расстановка отверстий" />
 
         <Border Grid.Row="1" Background="White">
+            <ScrollViewer x:Name="ContentScrollViewer"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Focusable="False">
             <StackPanel Margin="18">
             <TextBlock Margin="2,0,2,12"
                        FontSize="12"
@@ -349,7 +353,8 @@
                     </StackPanel>
                 </Expander>
             </Border>
-        </StackPanel>
+            </StackPanel>
+            </ScrollViewer>
         </Border>
 
         <Border Grid.Row="2" Background="White" Padding="20,12" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="0,1,0,0">
