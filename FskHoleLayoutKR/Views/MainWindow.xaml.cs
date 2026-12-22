@@ -161,7 +161,7 @@ namespace FskHoleLayoutKR.Views
 
             AddActionButton.ToolTip = _linkedModels.Count == 0
                 ? "В активной модели не найдено связанных моделей ИОС."
-                : "Все связанные модели ИОС уже используются в действиях.";
+                : "Все связанные модели ИОС уже добавлены.";
         }
 
         private bool ValidateRow(TransferTaskRow row, out string error)
@@ -208,7 +208,7 @@ namespace FskHoleLayoutKR.Views
 
             if (Actions.Count == 0)
             {
-                error = "Добавьте хотя бы одно действие.";
+                error = "Добавьте хотя бы одну модель.";
                 return false;
             }
 
@@ -226,7 +226,7 @@ namespace FskHoleLayoutKR.Views
                 if (action.Tasks == null || action.Tasks.Count == 0)
                 {
                     error = string.Format(
-                        "{0}: настройте задания для переноса — нажмите кнопку «Задания...».",
+                        "{0}: настройте семейства для переноса — нажмите кнопку «Настройка».",
                         action.Title);
                     return false;
                 }
@@ -234,7 +234,7 @@ namespace FskHoleLayoutKR.Views
                 if (!action.IsConfigured)
                 {
                     error = string.Format(
-                        "{0}: задания не настроены. Нажмите кнопку «Задания...».",
+                        "{0}: семейства не настроены. Нажмите кнопку «Настройка».",
                         action.Title);
                     return false;
                 }
@@ -271,8 +271,8 @@ namespace FskHoleLayoutKR.Views
         }
 
         /// <summary>
-        /// Переводит фокус на проблемное действие: прокручивает список к строке
-        /// и ставит фокус на её поле выбора модели или кнопку «Задания...».
+        /// Переводит фокус на проблемную модель: прокручивает список к строке
+        /// и ставит фокус на её поле выбора модели или кнопку «Настройка».
         /// </summary>
         private void FocusAction(TransferActionRow row)
         {
@@ -343,7 +343,7 @@ namespace FskHoleLayoutKR.Views
             if (row.IsConfigured || (row.Tasks != null && row.Tasks.Count > 0))
             {
                 MessageBoxResult result = MessageBox.Show(this,
-                    "Сменить модель?\nНастроенные задания будут сброшены.",
+                    "Сменить модель?\nНастроенные семейства будут сброшены.",
                     "Смена модели", MessageBoxButton.YesNo, MessageBoxImage.Question);
                 if (result != MessageBoxResult.Yes)
                 {
@@ -377,7 +377,7 @@ namespace FskHoleLayoutKR.Views
             if (row.LinkedModel == null)
             {
                 MessageBox.Show(this, "Сначала выберите модель с заданиями ИОС.",
-                    "Проверка действия", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    "Проверка модели", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
@@ -397,7 +397,7 @@ namespace FskHoleLayoutKR.Views
             catch (Exception ex)
             {
                 MessageBox.Show(this,
-                    "Не удалось открыть окно заданий действия:\n\n" + ex,
+                    "Не удалось открыть окно настройки семейств:\n\n" + ex,
                     "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -422,8 +422,8 @@ namespace FskHoleLayoutKR.Views
 
             if (!row.CanDelete || Actions.Count <= 1)
             {
-                MessageBox.Show(this, "Единственное действие удалять нельзя.",
-                    "Удаление действия", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(this, "Единственную модель удалять нельзя.",
+                    "Удаление модели", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
@@ -431,8 +431,8 @@ namespace FskHoleLayoutKR.Views
             {
                 int number = Actions.IndexOf(row) + 1;
                 MessageBoxResult result = MessageBox.Show(this,
-                    string.Format("Удалить действие {0}?", number),
-                    "Удаление действия", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                    string.Format("Удалить модель {0}?", number),
+                    "Удаление модели", MessageBoxButton.YesNo, MessageBoxImage.Question);
                 if (result != MessageBoxResult.Yes)
                     return;
             }

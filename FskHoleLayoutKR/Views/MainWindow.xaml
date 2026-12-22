@@ -184,7 +184,7 @@
             <Setter Property="Foreground" Value="#C0392B" />
             <Setter Property="BorderBrush" Value="#E0B4B0" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="ToolTip" Value="Удалить задание" />
+            <Setter Property="ToolTip" Value="Удалить модель" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -225,23 +225,11 @@
                        FontSize="12"
                        Foreground="{StaticResource TextMutedBrush}"
                        TextWrapping="Wrap"
-                       Text="Для каждого действия выберите модель с заданиями ИОС и настройте задания для переноса, затем запустите обработку." />
+                       Text="Выберите модель с заданиями ИОС и настройте семейства для переноса, затем запустите обработку." />
 
             <Border Style="{StaticResource CardBorder}" Padding="0">
                 <StackPanel Grid.IsSharedSizeScope="True">
-                    <Grid Margin="14,12,14,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Orientation="Horizontal">
-                            <Border Width="4" Height="18" Background="{StaticResource AccentBrush}"
-                                    CornerRadius="2" Margin="0,0,8,0" VerticalAlignment="Center" />
-                            <TextBlock FontSize="15" FontWeight="SemiBold" Foreground="#222222"
-                                       Text="Действия" />
-                        </StackPanel>
-                    </Grid>
-
-                    <Border Background="{StaticResource AccentBrush}" CornerRadius="6" Margin="14,0,14,0" Padding="8,7">
+                    <Border Background="{StaticResource AccentBrush}" CornerRadius="6" Margin="14,12,14,0" Padding="8,7">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -250,7 +238,7 @@
                                 <ColumnDefinition Width="32" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Модель с заданиями ИОС" />
-                            <TextBlock Grid.Column="1" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Задания" />
+                            <TextBlock Grid.Column="1" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Text="Семейства" />
                         </Grid>
                     </Border>
 
@@ -273,7 +261,7 @@
 
                                         <Button Grid.Column="1" Height="30" Margin="0,0,8,0"
                                                 Style="{StaticResource ContentAccentButton}"
-                                                Content="Задания..."
+                                                Content="Настройка"
                                                 IsEnabled="{Binding HasModel}"
                                                 Tag="{Binding}"
                                                 Click="ConfigureAction_Click" />
@@ -298,7 +286,7 @@
                                         <Button Grid.Column="3"
                                                 Style="{StaticResource DeleteButton}"
                                                 Content="✕"
-                                                ToolTip="Удалить действие"
+                                                ToolTip="Удалить модель"
                                                 Tag="{Binding}"
                                                 Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibility}}"
                                                 Click="RemoveAction_Click" />
@@ -311,7 +299,7 @@
                     <Button x:Name="AddActionButton" Width="210" Height="32" Margin="14,10,14,14"
                             HorizontalAlignment="Left"
                             Style="{StaticResource ContentAccentButton}"
-                            Content="+ Добавить действие"
+                            Content="+ Добавить модель"
                             Click="AddAction_Click" />
                 </StackPanel>
             </Border>
