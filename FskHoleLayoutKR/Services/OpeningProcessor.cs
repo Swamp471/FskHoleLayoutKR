@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
 using FskHoleLayoutKR.Models;
@@ -21,6 +22,8 @@ namespace FskHoleLayoutKR.Services
 
         private const double FeetPerMm = 1.0 / 304.8;
         private const double HostContainmentTolerance = 0.01; // ~3 мм
+        private const double ExistingOpeningPointTolerance = 5.0 * FeetPerMm; // 5 мм
+        private const int MaxPlacementAttempts = 2;
 
         /// <summary>
         /// Выполняет обработку всех действий и возвращает общий журнал.
@@ -43,7 +46,8 @@ namespace FskHoleLayoutKR.Services
 
             // Общий набор уже обработанных заданий на весь проход:
             // одно и то же задание в разных действиях не создаёт дубликат.
-            HashSet<string> processedKeys = CollectProcessedKeys(activeDoc);
+            var existingOpenings = new List<ExistingOpening>();
+            HashSet<string> processedKeys = CollectProcessedKeys(activeDoc, existingOpenings);
 
             // Семейства отверстий активируются один раз до обработки, чтобы не
             // выполнять проверку и активацию внутри каждой транзакции.
@@ -51,7 +55,7 @@ namespace FskHoleLayoutKR.Services
 
             // Контекст прохода кэширует экземпляры заданий, параметры семейств
             // отверстий, стены/плиты и уровни активной модели.
-            var context = new ProcessingContext(activeDoc, processedKeys);
+            var context = new ProcessingContext(activeDoc, processedKeys, existingOpenings);
 
             foreach (TransferActionSettings action in settings.Actions)
             {
@@ -510,140 +514,203 @@ namespace FskHoleLayoutKR.Services
                 "Уровень основы: «{0}».",
                 level == null ? "не определён" : level.Name));
 
-            FamilyInstance opening = null;
-
-            Transaction transaction = null;
-            try
+            string hostRestriction = GetHostRestriction(match.Element);
+            if (hostRestriction != null)
             {
-                transaction = new Transaction(activeDoc, "Расстановка отверстия КР");
-                transaction.Start();
-
-                if (!openingSymbol.IsActive)
-                {
-                    openingSymbol.Activate();
-                    activeDoc.Regenerate();
-                }
-
-                opening = CreateOpeningInstance(
-                    activeDoc, openingSymbol, match, point, level, rotation);
-                if (opening == null)
-                    throw new InvalidOperationException(
-                        "Не удалось создать экземпляр выбранного семейства отверстия КР.");
-
-                // Служебные параметры не блокируют создание отверстия:
-                // если параметра нет или он недоступен, пишем примечание в журнал.
-                bool sourceWritten = TrySetInternalText(
-                    opening, SourceParameterName, sourceModelName, notes);
-                bool idWritten = TrySetInternalText(
-                    opening, UniqueIdParameterName, uniqueId, notes);
-
-                if (!sourceWritten || !idWritten)
-                {
-                    notes.Add("Отверстие не помечено служебными параметрами — " +
-                              "при повторном запуске для этого задания будет создано новое отверстие.");
-                }
-
-                Parameter comment = FindCommentParameter(opening);
-                if (!string.IsNullOrEmpty(section))
-                {
-                    if (comment == null)
-                    {
-                        notes.Add("Параметр «Комментарий» не найден — раздел не записан.");
-                    }
-                    else
-                    {
-                        TrySetText(comment, section, CommentParameterName, notes);
-                    }
-                }
-
-                foreach (ParameterWrite write in writes)
-                {
-                    Parameter target = FindParameter(opening, write.TargetName);
-
-                    // Необязательное сопоставление не должно откатывать создание отверстия.
-                    if (target == null)
-                    {
-                        if (!write.IsDimensional)
-                        {
-                            notes.Add(string.Format(
-                                "Параметр отверстия «{0}» не найден у созданного экземпляра — " +
-                                "значение не записано.",
-                                write.TargetName));
-                            continue;
-                        }
-
-                        throw new InvalidOperationException(string.Format(
-                            "У созданного отверстия не найден параметр «{0}».", write.TargetName));
-                    }
-
-                    if (target.IsReadOnly)
-                    {
-                        if (!write.IsDimensional)
-                        {
-                            notes.Add(string.Format(
-                                "Параметр отверстия «{0}» доступен только для чтения — " +
-                                "значение не записано.",
-                                write.TargetName));
-                            continue;
-                        }
-
-                        throw new InvalidOperationException(string.Format(
-                            "Параметр отверстия «{0}» доступен только для чтения.", write.TargetName));
-                    }
-
-                    try
-                    {
-                        WriteValue(target, write.Source, write.TargetName);
-                    }
-                    catch (Exception ex)
-                    {
-                        if (write.IsDimensional)
-                            throw;
-
-                        notes.Add(string.Format(
-                            "Не удалось записать значение в параметр «{0}»: {1}",
-                            write.TargetName, ex.Message));
-                    }
-                }
-
-                // Для face-based (work plane based) ориентация уже задана при вставке,
-                // поворот вокруг глобальной Z увёл бы отверстие с плоскости основы.
-                if (!IsWorkPlaneBased(openingSymbol))
-                    ApplyRotation(activeDoc, opening, point, rotation);
-
-                // Transaction.Commit сам регенерирует модель — отдельный
-                // Regenerate перед коммитом не нужен.
-                transaction.Commit();
-
-                if (!string.IsNullOrEmpty(uniqueId))
-                    context.ProcessedKeys.Add(key);
-
-                entry.Status = ProcessingStatus.Success;
-                entry.OpeningElementId = opening.Id.IntegerValue.ToString(CultureInfo.InvariantCulture);
-            }
-            catch (Exception ex)
-            {
-                if (transaction != null && transaction.HasStarted() && !transaction.HasEnded())
-                {
-                    try
-                    {
-                        transaction.RollBack();
-                    }
-                    catch (Exception)
-                    {
-                        // Игнорируем ошибку отката — исходная ошибка важнее.
-                    }
-                }
-
                 entry.Status = ProcessingStatus.PlacementFailed;
-                entry.Reason = "Не удалось разместить отверстие: " + ex.Message;
+                entry.Reason = string.Format(
+                    "Стена Id {0} не может быть основой для отверстия: {1}.",
+                    match.Element.Id.IntegerValue, hostRestriction);
                 entry.OpeningElementId = string.Empty;
-                diagnostics.Insert(0, "Исключение при создании/заполнении отверстия: " + ex);
+                diagnostics.Insert(0, "Этап: проверка допустимости основы.");
+                return;
             }
-            finally
+
+            bool workPlaneBased = IsWorkPlaneBased(openingSymbol);
+            XYZ placementPoint = workPlaneBased
+                ? match.FacePoint
+                : ResolveHostInsertionPoint(match, point);
+
+            ExistingOpening existingOpening = context.FindExistingOpeningNear(
+                match.Element, placementPoint, point, match.FacePoint);
+            if (existingOpening != null)
             {
-                if (transaction != null)
-                    transaction.Dispose();
+                entry.Status = ProcessingStatus.PlacementFailed;
+                entry.Reason = string.Format(
+                    "В точке вставки уже размещено отверстие КР (Id {0}).",
+                    existingOpening.ElementId);
+                entry.OpeningElementId = string.Empty;
+                diagnostics.Insert(0, "Этап: проверка существующих отверстий в основе.");
+                return;
+            }
+
+            for (int attempt = 1; attempt <= MaxPlacementAttempts; attempt++)
+            {
+                Transaction transaction = null;
+                var preprocessor = new OpeningFailuresPreprocessor();
+                int notesBeforeAttempt = notes.Count;
+
+                try
+                {
+                    transaction = new Transaction(activeDoc, "Расстановка отверстия КР");
+                    transaction.Start();
+                    ApplyFailureHandling(transaction, preprocessor);
+
+                    if (!openingSymbol.IsActive)
+                    {
+                        openingSymbol.Activate();
+                        activeDoc.Regenerate();
+                    }
+
+                    FamilyInstance opening = CreateOpeningInstance(
+                        activeDoc, openingSymbol, match, point, level, rotation);
+                    if (opening == null)
+                        throw new InvalidOperationException(
+                            "Не удалось создать экземпляр выбранного семейства отверстия КР.");
+
+                    // Служебные параметры не блокируют создание отверстия:
+                    // если параметра нет или он недоступен, пишем примечание в журнал.
+                    bool sourceWritten = TrySetInternalText(
+                        opening, SourceParameterName, sourceModelName, notes);
+                    bool idWritten = TrySetInternalText(
+                        opening, UniqueIdParameterName, uniqueId, notes);
+
+                    if (!sourceWritten || !idWritten)
+                    {
+                        notes.Add("Отверстие не помечено служебными параметрами — " +
+                                  "при повторном запуске для этого задания будет создано новое отверстие.");
+                    }
+
+                    Parameter comment = FindCommentParameter(opening);
+                    if (!string.IsNullOrEmpty(section))
+                    {
+                        if (comment == null)
+                        {
+                            notes.Add("Параметр «Комментарий» не найден — раздел не записан.");
+                        }
+                        else
+                        {
+                            TrySetText(comment, section, CommentParameterName, notes);
+                        }
+                    }
+
+                    foreach (ParameterWrite write in writes)
+                    {
+                        Parameter target = FindParameter(opening, write.TargetName);
+
+                        // Необязательное сопоставление не должно откатывать создание отверстия.
+                        if (target == null)
+                        {
+                            if (!write.IsDimensional)
+                            {
+                                notes.Add(string.Format(
+                                    "Параметр отверстия «{0}» не найден у созданного экземпляра — " +
+                                    "значение не записано.",
+                                    write.TargetName));
+                                continue;
+                            }
+
+                            throw new InvalidOperationException(string.Format(
+                                "У созданного отверстия не найден параметр «{0}».", write.TargetName));
+                        }
+
+                        if (target.IsReadOnly)
+                        {
+                            if (!write.IsDimensional)
+                            {
+                                notes.Add(string.Format(
+                                    "Параметр отверстия «{0}» доступен только для чтения — " +
+                                    "значение не записано.",
+                                    write.TargetName));
+                                continue;
+                            }
+
+                            throw new InvalidOperationException(string.Format(
+                                "Параметр отверстия «{0}» доступен только для чтения.", write.TargetName));
+                        }
+
+                        try
+                        {
+                            WriteValue(target, write.Source, write.TargetName);
+                        }
+                        catch (Exception ex)
+                        {
+                            if (write.IsDimensional)
+                                throw;
+
+                            notes.Add(string.Format(
+                                "Не удалось записать значение в параметр «{0}»: {1}",
+                                write.TargetName, ex.Message));
+                        }
+                    }
+
+                    // Для face-based (work plane based) ориентация уже задана при вставке,
+                    // поворот вокруг глобальной Z увёл бы отверстие с плоскости основы.
+                    if (!workPlaneBased)
+                        ApplyRotation(activeDoc, opening, point, rotation);
+
+                    if (preprocessor.RollbackRequested)
+                        throw new InvalidOperationException(preprocessor.GetSummary());
+
+                    // Transaction.Commit сам регенерирует модель — отдельный
+                    // Regenerate перед коммитом не нужен.
+                    TransactionStatus commitStatus = transaction.Commit();
+                    if (preprocessor.RollbackRequested || commitStatus != TransactionStatus.Committed)
+                    {
+                        throw new InvalidOperationException(
+                            preprocessor.RollbackRequested
+                                ? preprocessor.GetSummary()
+                                : "Транзакция не была зафиксирована: " + commitStatus + ".");
+                    }
+
+                    if (!string.IsNullOrEmpty(uniqueId))
+                        context.ProcessedKeys.Add(key);
+
+                    context.RegisterExistingOpening(opening, match);
+                    entry.Status = ProcessingStatus.Success;
+                    entry.OpeningElementId = opening.Id.IntegerValue.ToString(CultureInfo.InvariantCulture);
+
+                    if (attempt > 1)
+                    {
+                        notes.Add("Отверстие размещено со второй попытки после внутреннего сбоя Revit.");
+                    }
+
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    while (notes.Count > notesBeforeAttempt)
+                        notes.RemoveAt(notes.Count - 1);
+
+                    if (transaction != null && transaction.HasStarted() && !transaction.HasEnded())
+                    {
+                        try
+                        {
+                            transaction.RollBack();
+                        }
+                        catch (Exception)
+                        {
+                            // Игнорируем ошибку отката — исходная ошибка важнее.
+                        }
+                    }
+
+                    bool canRetry = attempt < MaxPlacementAttempts && IsTransientNativeFailure(ex);
+                    if (canRetry)
+                    {
+                        diagnostics.Insert(0, "Повторная попытка после нативного сбоя Revit: " + ex.Message);
+                        continue;
+                    }
+
+                    entry.Status = ProcessingStatus.PlacementFailed;
+                    entry.Reason = "Не удалось разместить отверстие: " + ex.Message;
+                    entry.OpeningElementId = string.Empty;
+                    diagnostics.Insert(0, "Исключение при создании/заполнении отверстия: " + ex);
+                }
+                finally
+                {
+                    if (transaction != null)
+                        transaction.Dispose();
+                }
             }
         }
 
@@ -923,8 +990,14 @@ namespace FskHoleLayoutKR.Services
             Level level,
             double rotation)
         {
-            if (IsWorkPlaneBased(symbol) && match.Reference != null)
+            if (IsWorkPlaneBased(symbol))
             {
+                if (match.Reference == null)
+                {
+                    throw new InvalidOperationException(
+                        "Для семейства отверстия, размещаемого на грани, не найдена грань основы.");
+                }
+
                 // Направление задания лежит в плане; для наклонной/вертикальной грани
                 // проецируем его на плоскость грани, чтобы отверстие осталось в основе.
                 XYZ direction = GetFaceDirection(match, rotation);
@@ -932,16 +1005,126 @@ namespace FskHoleLayoutKR.Services
                     match.Reference, match.FacePoint, direction, symbol);
             }
 
-            // Для host-based семейства точка вставки должна лежать в основе: если точка
-            // задания смещена по высоте (например, ось трубы над плитой), берём проекцию
-            // на грань, иначе экземпляр окажется вне конструкции.
+            XYZ insertionPoint = ResolveHostInsertionPoint(match, point);
+
+            return document.Create.NewFamilyInstance(
+                insertionPoint, symbol, match.Element, level, StructuralType.NonStructural);
+        }
+
+        /// <summary>
+        /// Точка вставки для host-based семейства: для стены — проекция на осевую
+        /// линию стены на нужной высоте; для плиты — исходная точка, если она внутри
+        /// габаритной рамки, иначе проекция на грань.
+        /// </summary>
+        private static XYZ ResolveHostInsertionPoint(HostMatch match, XYZ point)
+        {
+            if (match == null || point == null)
+                return point;
+
+            if (match.HostType == OpeningHostType.Wall)
+            {
+                XYZ axisPoint = ProjectPointToWallAxis(match.Element as Wall, point);
+                if (axisPoint != null)
+                    return axisPoint;
+            }
+
             XYZ insertionPoint = point;
             BoundingBoxXYZ hostBounds = GetWorldBoundingBox(match.Element);
             if (hostBounds != null && !IsInsideBox(hostBounds, point, HostContainmentTolerance))
                 insertionPoint = match.FacePoint;
 
-            return document.Create.NewFamilyInstance(
-                insertionPoint, symbol, match.Element, level, StructuralType.NonStructural);
+            return insertionPoint;
+        }
+
+        private static XYZ ProjectPointToWallAxis(Wall wall, XYZ point)
+        {
+            if (wall == null || point == null)
+                return null;
+
+            try
+            {
+                var location = wall.Location as LocationCurve;
+                Curve curve = location == null ? null : location.Curve;
+                if (curve == null)
+                    return null;
+
+                XYZ start = curve.GetEndPoint(0);
+                XYZ end = curve.GetEndPoint(1);
+                if (Math.Abs(start.Z - end.Z) > 1e-6)
+                    return null;
+
+                IntersectionResult projection = curve.Project(
+                    new XYZ(point.X, point.Y, start.Z));
+                if (projection == null || projection.XYZPoint == null)
+                    return null;
+
+                double z = point.Z;
+                BoundingBoxXYZ bounds = GetWorldBoundingBox(wall);
+                if (bounds != null)
+                    z = Math.Max(bounds.Min.Z, Math.Min(bounds.Max.Z, z));
+
+                return new XYZ(projection.XYZPoint.X, projection.XYZPoint.Y, z);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static string GetHostRestriction(Element host)
+        {
+            var wall = host as Wall;
+            if (wall == null)
+                return null;
+
+            try
+            {
+                WallType wallType = wall.WallType;
+                if (wallType != null)
+                {
+                    if (wallType.Kind == WallKind.Curtain)
+                        return "витражная стена (Curtain Wall)";
+                    if (wallType.Kind == WallKind.Stacked)
+                        return "составная стена (Stacked Wall)";
+                }
+            }
+            catch (Exception)
+            {
+            }
+
+            try
+            {
+                if (wall.IsStackedWall || wall.IsStackedWallMember)
+                    return "составная стена (Stacked Wall)";
+            }
+            catch (Exception)
+            {
+            }
+
+            return null;
+        }
+
+        private static void ApplyFailureHandling(
+            Transaction transaction,
+            OpeningFailuresPreprocessor preprocessor)
+        {
+            FailureHandlingOptions options = transaction.GetFailureHandlingOptions();
+            options.SetFailuresPreprocessor(preprocessor);
+            options.SetClearAfterRollback(true);
+            options.SetDelayedMiniWarnings(false);
+            options.SetForcedModalHandling(false);
+            transaction.SetFailureHandlingOptions(options);
+        }
+
+        private static bool IsTransientNativeFailure(Exception exception)
+        {
+            for (Exception current = exception; current != null; current = current.InnerException)
+            {
+                if (current is SEHException || current is ExternalException)
+                    return true;
+            }
+
+            return false;
         }
 
         private static bool IsWorkPlaneBased(FamilySymbol symbol)
@@ -1480,7 +1663,9 @@ namespace FskHoleLayoutKR.Services
                 .First();
         }
 
-        private static HashSet<string> CollectProcessedKeys(Document document)
+        private static HashSet<string> CollectProcessedKeys(
+            Document document,
+            ICollection<ExistingOpening> existingOpenings)
         {
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -1503,10 +1688,72 @@ namespace FskHoleLayoutKR.Services
                 string uniqueIdValue = ReadString(uniqueId);
 
                 if (!string.IsNullOrEmpty(sourceValue) && !string.IsNullOrEmpty(uniqueIdValue))
+                {
                     keys.Add(MakeKey(sourceValue, uniqueIdValue));
+
+                    if (existingOpenings != null)
+                    {
+                        XYZ center = GetElementCenter(instance);
+                        if (center != null)
+                        {
+                            existingOpenings.Add(new ExistingOpening
+                            {
+                                ElementId = instance.Id.IntegerValue,
+                                HostId = GetHostId(instance),
+                                Center = center
+                            });
+                        }
+                    }
+                }
             }
 
             return keys;
+        }
+
+        private static XYZ GetElementCenter(Element element)
+        {
+            if (element == null)
+                return null;
+
+            try
+            {
+                var locationPoint = element.Location as LocationPoint;
+                if (locationPoint != null && locationPoint.Point != null)
+                    return locationPoint.Point;
+            }
+            catch (Exception)
+            {
+            }
+
+            try
+            {
+                BoundingBoxXYZ box = element.get_BoundingBox(null);
+                if (box != null)
+                    return (box.Min + box.Max) * 0.5;
+            }
+            catch (Exception)
+            {
+            }
+
+            return null;
+        }
+
+        private static int GetHostId(FamilyInstance instance)
+        {
+            if (instance == null)
+                return 0;
+
+            try
+            {
+                Element host = instance.Host;
+                if (host != null)
+                    return host.Id.IntegerValue;
+            }
+            catch (Exception)
+            {
+            }
+
+            return 0;
         }
 
         private static RevitLinkInstance FindLinkInstance(
@@ -2138,10 +2385,16 @@ namespace FskHoleLayoutKR.Services
             private readonly Dictionary<int, Dictionary<string, TargetParameterInfo>> _symbolParameters =
                 new Dictionary<int, Dictionary<string, TargetParameterInfo>>();
 
-            public ProcessingContext(Document activeDoc, HashSet<string> processedKeys)
+            private readonly List<ExistingOpening> _existingOpenings;
+
+            public ProcessingContext(
+                Document activeDoc,
+                HashSet<string> processedKeys,
+                List<ExistingOpening> existingOpenings)
             {
                 ActiveDoc = activeDoc;
                 ProcessedKeys = processedKeys;
+                _existingOpenings = existingOpenings ?? new List<ExistingOpening>();
                 HostCandidates = CollectHostCandidates(activeDoc);
                 Levels = CollectLevels(activeDoc);
             }
@@ -2153,6 +2406,58 @@ namespace FskHoleLayoutKR.Services
             public List<HostCandidate> HostCandidates { get; private set; }
 
             public List<Level> Levels { get; private set; }
+
+            public ExistingOpening FindExistingOpeningNear(
+                Element host, params XYZ[] points)
+            {
+                if (points == null || points.Length == 0)
+                    return null;
+
+                int hostId = host == null ? 0 : host.Id.IntegerValue;
+
+                foreach (ExistingOpening opening in _existingOpenings)
+                {
+                    if (opening == null || opening.Center == null)
+                        continue;
+
+                    if (hostId != 0 && opening.HostId != 0 && opening.HostId != hostId)
+                        continue;
+
+                    foreach (XYZ point in points)
+                    {
+                        if (point != null &&
+                            opening.Center.DistanceTo(point) <= ExistingOpeningPointTolerance)
+                        {
+                            return opening;
+                        }
+                    }
+                }
+
+                return null;
+            }
+
+            public void RegisterExistingOpening(FamilyInstance opening, HostMatch match)
+            {
+                if (opening == null)
+                    return;
+
+                XYZ center = GetElementCenter(opening);
+                if (center == null && match != null)
+                    center = match.FacePoint;
+                if (center == null)
+                    return;
+
+                int hostId = GetHostId(opening);
+                if (hostId == 0 && match != null && match.Element != null)
+                    hostId = match.Element.Id.IntegerValue;
+
+                _existingOpenings.Add(new ExistingOpening
+                {
+                    ElementId = opening.Id.IntegerValue,
+                    HostId = hostId,
+                    Center = center
+                });
+            }
 
             public List<FamilyInstance> GetTaskInstances(Document document, FamilySymbol symbol)
             {
@@ -2507,6 +2812,157 @@ namespace FskHoleLayoutKR.Services
             public OpeningHostType HostType { get; set; }
 
             public BoundingBoxXYZ Bounds { get; set; }
+        }
+
+        private sealed class ExistingOpening
+        {
+            public int ElementId { get; set; }
+
+            public int HostId { get; set; }
+
+            public XYZ Center { get; set; }
+        }
+
+        /// <summary>
+        /// Обработка отказов Revit внутри транзакции размещения отверстия:
+        /// предупреждения о невозможности выреза отменяют транзакцию,
+        /// ошибки также приводят к откату вместо продолжения работы.
+        /// </summary>
+        private sealed class OpeningFailuresPreprocessor : IFailuresPreprocessor
+        {
+            private static readonly HashSet<Guid> CutFailureIds = CreateCutFailureIds();
+            private readonly List<string> _messages = new List<string>();
+
+            public bool RollbackRequested { get; private set; }
+
+            public string GetSummary()
+            {
+                if (_messages.Count == 0)
+                    return "Revit отменил размещение отверстия из-за предупреждения.";
+
+                return "Revit отменил размещение отверстия: " + string.Join("; ", _messages);
+            }
+
+            public FailureProcessingResult PreprocessFailures(FailuresAccessor failuresAccessor)
+            {
+                IList<FailureMessageAccessor> failures = failuresAccessor.GetFailureMessages();
+                if (failures == null || failures.Count == 0)
+                    return FailureProcessingResult.Continue;
+
+                bool rollback = false;
+
+                foreach (FailureMessageAccessor failure in new List<FailureMessageAccessor>(failures))
+                {
+                    FailureSeverity severity = failure.GetSeverity();
+                    if (severity == FailureSeverity.Warning)
+                    {
+                        if (IsCutFailure(failure))
+                        {
+                            Remember(failure);
+                            rollback = true;
+                        }
+                        else
+                        {
+                            try
+                            {
+                                failuresAccessor.DeleteWarning(failure);
+                            }
+                            catch (Exception)
+                            {
+                            }
+                        }
+
+                        continue;
+                    }
+
+                    Remember(failure);
+                    rollback = true;
+                }
+
+                if (rollback)
+                {
+                    RollbackRequested = true;
+                    return FailureProcessingResult.ProceedWithRollBack;
+                }
+
+                return FailureProcessingResult.Continue;
+            }
+
+            private void Remember(FailureMessageAccessor failure)
+            {
+                string text = string.Empty;
+                try
+                {
+                    text = failure.GetDescriptionText() ?? string.Empty;
+                }
+                catch (Exception)
+                {
+                }
+
+                if (string.IsNullOrWhiteSpace(text))
+                    text = "предупреждение Revit о невозможности выреза";
+
+                if (!_messages.Contains(text))
+                    _messages.Add(text);
+            }
+
+            private static bool IsCutFailure(FailureMessageAccessor failure)
+            {
+                try
+                {
+                    FailureDefinitionId id = failure.GetFailureDefinitionId();
+                    return id != null && CutFailureIds.Contains(id.Guid);
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
+            }
+
+            private static HashSet<Guid> CreateCutFailureIds()
+            {
+                var ids = new HashSet<Guid>();
+
+                Add(ids, BuiltInFailures.CutFailures.CannotCutInstanceOut);
+                Add(ids, BuiltInFailures.CutFailures.CannotCutInstanceOutWarn);
+                Add(ids, BuiltInFailures.CutFailures.CannotCutInstanceOutError);
+                Add(ids, BuiltInFailures.CutFailures.CannotCutInstanceOutGen);
+                Add(ids, BuiltInFailures.CutFailures.CannotCutInstanceOutGenWarn);
+                Add(ids, BuiltInFailures.CutFailures.CannotCutInstanceOutGenError);
+                Add(ids, BuiltInFailures.CutFailures.CannotCutGeometry);
+                Add(ids, BuiltInFailures.CutFailures.CannotCutGeometryWarn);
+                Add(ids, BuiltInFailures.CutFailures.CantCutHostWithInstance);
+                Add(ids, BuiltInFailures.CutFailures.HostCutoutForInsertionFailure);
+                Add(ids, BuiltInFailures.CutFailures.InstanceNotCuttingAnything);
+                Add(ids, BuiltInFailures.CutFailures.CannotCutJoinedElement);
+                Add(ids, BuiltInFailures.CutFailures.CutoutNotCuttingAnything);
+                Add(ids, BuiltInFailures.CutFailures.CutoutNotCuttingAnythingDeleteOpening);
+                Add(ids, BuiltInFailures.CutFailures.CutExactlyHalf);
+
+                Add(ids, BuiltInFailures.OpeningFailures.OpeningDoesnotCutHost);
+                Add(ids, BuiltInFailures.OpeningFailures.OpeningDoesnotCutHostDelete);
+                Add(ids, BuiltInFailures.OpeningFailures.OpeningRectDoesnotCutHost);
+                Add(ids, BuiltInFailures.OpeningFailures.OpeningPartiallyCutsHost);
+                Add(ids, BuiltInFailures.OpeningFailures.OpeningCutAll);
+                Add(ids, BuiltInFailures.OpeningFailures.OpeningRemovesHost);
+                Add(ids, BuiltInFailures.OpeningFailures.InvalidComplexCut);
+                Add(ids, BuiltInFailures.OpeningFailures.HostForCutHasNoGeometry);
+                Add(ids, BuiltInFailures.OpeningFailures.HostForCutHasNoGeometryWarn);
+
+                return ids;
+            }
+
+            private static void Add(ICollection<Guid> ids, FailureDefinitionId id)
+            {
+                try
+                {
+                    if (id != null)
+                        ids.Add(id.Guid);
+                }
+                catch (Exception)
+                {
+                }
+            }
         }
 
         private sealed class ReferenceComparer<T> : IEqualityComparer<T> where T : class
